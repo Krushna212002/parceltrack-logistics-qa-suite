@@ -3,25 +3,41 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
   <title>Operations Dashboard — ParcelTrack OMS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="/js/theme.js"></script>
   <link rel="stylesheet" href="/css/styles.css" />
 </head>
 <body>
   <header class="topbar">
     <div class="topbar-inner">
-      <div style="display:flex;align-items:center;gap:18px;flex-wrap:wrap;">
+      <div class="brand-group">
         <a class="brand" href="/dashboard">
           <span class="brand-mark">PT</span>
           <span>ParcelTrack OMS</span>
         </a>
+        <span id="live-hub-badge" class="live-hub-pill" data-testid="live-hub-badge">
+          <span class="live-dot"></span>
+          <span id="live-hub-text">Nashik Central Hub · LIVE</span>
+        </span>
         <nav id="role-nav" class="nav-links" data-testid="role-nav"></nav>
       </div>
 
       <div class="topbar-right">
-        <a class="btn btn-secondary btn-sm" href="/track" data-testid="nav-track-link">Public Track</a>
+        <button id="theme-toggle-dashboard" type="button" class="theme-toggle-btn" data-testid="theme-toggle-btn"></button>
+        <a class="btn btn-secondary btn-sm" href="/track" data-testid="nav-track-link">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          Public Track
+        </a>
         <div class="user-pill" data-testid="user-profile-pill">
-          <strong id="nav-user-name">Loading...</strong>
-          <span id="nav-user-meta"></span>
+          <span id="nav-user-avatar" class="user-avatar">PT</span>
+          <div class="user-pill-text">
+            <strong id="nav-user-name">Loading...</strong>
+            <span id="nav-user-meta"></span>
+          </div>
         </div>
         <button id="logout-btn" type="button" class="btn btn-secondary btn-sm" data-testid="logout-btn">
           Sign Out
@@ -30,9 +46,49 @@
     </div>
   </header>
 
-  <main class="container">
-    <div id="global-alert" class="alert hidden" data-testid="global-alert"></div>
+  <div id="toast-container" class="toast-container">
+    <div id="global-alert" class="toast hidden" data-testid="global-alert"></div>
+  </div>
+
+  <!-- Cancel Confirmation Modal -->
+  <div id="cancel-modal" class="modal-backdrop hidden" data-testid="cancel-confirm-modal">
+    <div class="modal-card">
+      <h3 style="margin:0 0 8px;font-size:17px;font-weight:800;color:var(--text-primary);">Confirm Pre-Pickup Cancellation</h3>
+      <p id="cancel-modal-desc" style="margin:0 0 18px;font-size:13.5px;color:var(--text-muted);">
+        Are you sure you want to cancel this shipment? The full freight amount will be refunded to the merchant wallet.
+      </p>
+      <div style="display:flex;justify-content:flex-end;gap:10px;">
+        <button id="cancel-modal-close" type="button" class="btn btn-secondary btn-sm" data-testid="cancel-modal-close">Keep Shipment</button>
+        <button id="cancel-modal-confirm" type="button" class="btn btn-danger btn-sm" data-testid="cancel-modal-confirm">Yes, Cancel &amp; Refund</button>
+      </div>
+    </div>
+  </div>
+
+  <main class="container animate-fade-up">
     <section id="kpi-strip" class="kpi-grid" data-testid="kpi-strip"></section>
+
+    <!-- Visual Analytics Row (Admin & Merchant) -->
+    <section id="analytics-row" class="analytics-grid hidden" data-testid="analytics-row">
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Shipment Status Mix</h2>
+            <p class="card-subtitle">Live distribution across lifecycle milestones</p>
+          </div>
+        </div>
+        <div id="status-donut-container" class="donut-wrap" data-testid="status-donut-chart"></div>
+      </div>
+
+      <div class="card" style="margin-bottom:0;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">Zone Volume &amp; Freight Revenue</h2>
+            <p class="card-subtitle">Active shipments and freight totals by Indian tariff zone</p>
+          </div>
+        </div>
+        <div id="zone-bar-container" class="hbar-list" data-testid="zone-bar-chart"></div>
+      </div>
+    </section>
 
     <!-- ADMIN VIEW -->
     <div id="admin-view" class="hidden" data-testid="admin-view">
@@ -42,15 +98,19 @@
             <h2 class="card-title">Hub Shipments Dispatch Board</h2>
             <p class="card-subtitle">All merchant consignments across ParcelTrack hubs</p>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <input
-              id="admin-search-input"
-              type="text"
-              class="input"
-              style="width:220px;"
-              placeholder="Search AWB, receiver, pincode"
-              data-testid="admin-search-input"
-            />
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <div class="input-wrap" style="width:230px;">
+              <span class="input-icon">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              </span>
+              <input
+                id="admin-search-input"
+                type="text"
+                class="input with-icon"
+                placeholder="Search AWB, receiver, pin"
+                data-testid="admin-search-input"
+              />
+            </div>
             <select id="admin-status-filter" class="select" style="width:170px;" data-testid="admin-status-filter">
               <option value="">All Statuses</option>
               <option value="BOOKED">BOOKED</option>
@@ -61,6 +121,15 @@
               <option value="CANCELLED">CANCELLED</option>
             </select>
           </div>
+        </div>
+
+        <div id="admin-filter-pills" class="filter-pills" style="margin-bottom:14px;">
+          <button type="button" class="filter-pill active" data-status="">All</button>
+          <button type="button" class="filter-pill" data-status="BOOKED">Booked</button>
+          <button type="button" class="filter-pill" data-status="IN_TRANSIT">In Transit</button>
+          <button type="button" class="filter-pill" data-status="OUT_FOR_DELIVERY">Out for Delivery</button>
+          <button type="button" class="filter-pill" data-status="DELIVERED">Delivered</button>
+          <button type="button" class="filter-pill" data-status="CANCELLED">Cancelled</button>
         </div>
 
         <div class="table-wrap">
@@ -119,85 +188,99 @@
           <div class="card-header">
             <div>
               <h2 class="card-title">Book New Shipment</h2>
-              <p class="card-subtitle">Rates are computed server-side using volumetric vs actual weight and zone slab</p>
+              <p class="card-subtitle">Live freight receipt preview · final charges computed atomically on the server</p>
             </div>
           </div>
 
           <div id="booking-error" class="alert alert-error hidden" data-testid="booking-error"></div>
           <div id="booking-success" class="alert alert-success hidden" data-testid="booking-success"></div>
 
-          <form id="book-shipment-form" data-testid="book-shipment-form">
-            <div class="form-grid" style="margin-bottom: 12px;">
-              <div class="form-group">
-                <label for="book-origin">Origin Pincode</label>
-                <select id="book-origin" class="select" required data-testid="book-origin-pincode"></select>
+          <div class="booking-split">
+            <form id="book-shipment-form" data-testid="book-shipment-form">
+              <div class="form-grid" style="margin-bottom: 12px;">
+                <div class="form-group">
+                  <label for="book-origin">Origin Pincode</label>
+                  <select id="book-origin" class="select" required data-testid="book-origin-pincode"></select>
+                </div>
+                <div class="form-group">
+                  <label for="book-dest">Destination Pincode</label>
+                  <select id="book-dest" class="select" required data-testid="book-dest-pincode"></select>
+                </div>
+                <div class="form-group">
+                  <label for="book-receiver-name">Receiver Name</label>
+                  <input id="book-receiver-name" type="text" class="input" placeholder="e.g. Suresh Kulkarni" required data-testid="book-receiver-name" />
+                </div>
+                <div class="form-group">
+                  <label for="book-receiver-phone">Receiver Phone (10 digits)</label>
+                  <input id="book-receiver-phone" type="text" class="input mono" placeholder="9822012345" required data-testid="book-receiver-phone" />
+                </div>
               </div>
-              <div class="form-group">
-                <label for="book-dest">Destination Pincode</label>
-                <select id="book-dest" class="select" required data-testid="book-dest-pincode"></select>
-              </div>
-              <div class="form-group">
-                <label for="book-receiver-name">Receiver Name</label>
-                <input id="book-receiver-name" type="text" class="input" placeholder="e.g. Suresh Kulkarni" required data-testid="book-receiver-name" />
-              </div>
-              <div class="form-group">
-                <label for="book-receiver-phone">Receiver Phone (10 digits)</label>
-                <input id="book-receiver-phone" type="text" class="input" placeholder="9822012345" required data-testid="book-receiver-phone" />
-              </div>
-            </div>
 
-            <div class="form-grid" style="margin-bottom: 12px;">
-              <div class="form-group" style="grid-column: span 2;">
-                <label for="book-receiver-address">Receiver Address</label>
-                <input id="book-receiver-address" type="text" class="input" placeholder="Flat / Shop, Street, Landmark, City" required data-testid="book-receiver-address" />
+              <div class="form-grid" style="margin-bottom: 12px;">
+                <div class="form-group" style="grid-column: span 2;">
+                  <label for="book-receiver-address">Receiver Address</label>
+                  <input id="book-receiver-address" type="text" class="input" placeholder="Flat / Shop, Street, Landmark, City" required data-testid="book-receiver-address" />
+                </div>
+                <div class="form-group">
+                  <label for="book-payment-mode">Payment Mode</label>
+                  <select id="book-payment-mode" class="select" data-testid="book-payment-mode">
+                    <option value="PREPAID">PREPAID</option>
+                    <option value="COD">COD (Cash on Delivery)</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label for="book-cod-amount">COD Amount (₹)</label>
+                  <input id="book-cod-amount" type="number" step="0.01" min="0" value="0" class="input mono" disabled data-testid="book-cod-amount" />
+                </div>
               </div>
-              <div class="form-group">
-                <label for="book-payment-mode">Payment Mode</label>
-                <select id="book-payment-mode" class="select" data-testid="book-payment-mode">
-                  <option value="PREPAID">PREPAID</option>
-                  <option value="COD">COD (Cash on Delivery)</option>
-                </select>
-              </div>
-              <div class="form-group">
-                <label for="book-cod-amount">COD Amount (₹)</label>
-                <input id="book-cod-amount" type="number" step="0.01" min="0" value="0" class="input" disabled data-testid="book-cod-amount" />
-              </div>
-            </div>
 
-            <div class="form-grid" style="margin-bottom: 14px;">
-              <div class="form-group">
-                <label for="book-weight">Actual Weight (kg)</label>
-                <input id="book-weight" type="number" step="0.1" min="0.1" value="1.0" class="input" required data-testid="book-actual-weight" />
+              <div class="form-grid" style="margin-bottom: 16px;">
+                <div class="form-group">
+                  <label for="book-weight">Actual Weight (kg)</label>
+                  <input id="book-weight" type="number" step="0.1" min="0.1" value="1.0" class="input mono" required data-testid="book-actual-weight" />
+                </div>
+                <div class="form-group">
+                  <label for="book-length">Length (cm)</label>
+                  <input id="book-length" type="number" step="1" min="1" value="20" class="input mono" required data-testid="book-length" />
+                </div>
+                <div class="form-group">
+                  <label for="book-width">Width (cm)</label>
+                  <input id="book-width" type="number" step="1" min="1" value="15" class="input mono" required data-testid="book-width" />
+                </div>
+                <div class="form-group">
+                  <label for="book-height">Height (cm)</label>
+                  <input id="book-height" type="number" step="1" min="1" value="10" class="input mono" required data-testid="book-height" />
+                </div>
+                <div class="form-group">
+                  <label for="book-declared">Declared Value (₹)</label>
+                  <input id="book-declared" type="number" step="1" min="1" value="1500" class="input mono" required data-testid="book-declared-value" />
+                </div>
               </div>
-              <div class="form-group">
-                <label for="book-length">Length (cm)</label>
-                <input id="book-length" type="number" step="1" min="1" value="20" class="input" required data-testid="book-length" />
-              </div>
-              <div class="form-group">
-                <label for="book-width">Width (cm)</label>
-                <input id="book-width" type="number" step="1" min="1" value="15" class="input" required data-testid="book-width" />
-              </div>
-              <div class="form-group">
-                <label for="book-height">Height (cm)</label>
-                <input id="book-height" type="number" step="1" min="1" value="10" class="input" required data-testid="book-height" />
-              </div>
-              <div class="form-group">
-                <label for="book-declared">Declared Value (₹)</label>
-                <input id="book-declared" type="number" step="1" min="1" value="1500" class="input" required data-testid="book-declared-value" />
-              </div>
-            </div>
 
-            <div id="book-rate-preview" class="rate-preview-box hidden" style="margin-bottom: 14px;" data-testid="book-rate-preview"></div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <button id="preview-rate-btn" type="button" class="btn btn-secondary" data-testid="book-preview-rate-btn">
+                  Calculate Freight Preview
+                </button>
+                <button id="submit-booking-btn" type="submit" class="btn btn-primary" data-testid="book-submit-btn">
+                  Book Shipment &amp; Pay from Wallet
+                </button>
+              </div>
+            </form>
 
-            <div style="display:flex;gap:10px;flex-wrap:wrap;">
-              <button id="preview-rate-btn" type="button" class="btn btn-secondary" data-testid="book-preview-rate-btn">
-                Calculate Freight Preview
-              </button>
-              <button id="submit-booking-btn" type="submit" class="btn btn-primary" data-testid="book-submit-btn">
-                Book Shipment &amp; Pay from Wallet
-              </button>
-            </div>
-          </form>
+            <!-- Live Sticky Freight Receipt Preview Card -->
+            <aside id="book-rate-preview" class="receipt-card" data-testid="book-rate-preview">
+              <div class="receipt-header">
+                <div>
+                  <strong style="font-size:14px;color:var(--text-primary);">Live Freight Receipt</strong>
+                  <div style="font-size:11.5px;color:var(--text-muted);" id="receipt-route-subtitle">Select origin &amp; destination</div>
+                </div>
+                <span id="receipt-zone-badge" class="badge badge-zone">ZONE</span>
+              </div>
+              <div id="receipt-body" style="font-size:13px;color:var(--text-muted);">
+                Calculating freight estimate...
+              </div>
+            </aside>
+          </div>
         </section>
 
         <section class="card">
@@ -258,25 +341,25 @@
             </div>
             <div class="form-group">
               <label for="calc-cod">COD Amount (₹)</label>
-              <input id="calc-cod" type="number" step="0.01" min="0" value="0" class="input" data-testid="calc-cod-amount" />
+              <input id="calc-cod" type="number" step="0.01" min="0" value="0" class="input mono" data-testid="calc-cod-amount" />
             </div>
           </div>
           <div class="form-grid" style="margin-bottom: 14px;">
             <div class="form-group">
               <label for="calc-weight">Actual Weight (kg)</label>
-              <input id="calc-weight" type="number" step="0.1" value="1.2" class="input" required data-testid="calc-weight" />
+              <input id="calc-weight" type="number" step="0.1" value="1.2" class="input mono" required data-testid="calc-weight" />
             </div>
             <div class="form-group">
               <label for="calc-length">Length (cm)</label>
-              <input id="calc-length" type="number" step="1" value="30" class="input" required data-testid="calc-length" />
+              <input id="calc-length" type="number" step="1" value="30" class="input mono" required data-testid="calc-length" />
             </div>
             <div class="form-group">
               <label for="calc-width">Width (cm)</label>
-              <input id="calc-width" type="number" step="1" value="25" class="input" required data-testid="calc-width" />
+              <input id="calc-width" type="number" step="1" value="25" class="input mono" required data-testid="calc-width" />
             </div>
             <div class="form-group">
               <label for="calc-height">Height (cm)</label>
-              <input id="calc-height" type="number" step="1" value="20" class="input" required data-testid="calc-height" />
+              <input id="calc-height" type="number" step="1" value="20" class="input mono" required data-testid="calc-height" />
             </div>
           </div>
           <button type="submit" class="btn btn-primary" data-testid="calc-submit-btn">Compute Rate Breakdown</button>
@@ -301,7 +384,7 @@
         <form id="wallet-recharge-form" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;margin-bottom:16px;" data-testid="wallet-recharge-form">
           <div class="form-group" style="width:200px;">
             <label for="recharge-amount">Recharge Amount (₹)</label>
-            <input id="recharge-amount" type="number" min="1" step="1" value="5000" class="input" required data-testid="wallet-recharge-amount" />
+            <input id="recharge-amount" type="number" min="1" step="1" value="5000" class="input mono" required data-testid="wallet-recharge-amount" />
           </div>
           <div class="form-group" style="flex:1;min-width:220px;">
             <label for="recharge-notes">Reference / UTR Notes</label>

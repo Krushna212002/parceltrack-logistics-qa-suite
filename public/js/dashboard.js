@@ -1,6 +1,11 @@
 (function () {
   let currentUser = null;
   let allPincodes = [];
+  let pendingCancelCallback = null;
+
+  if (window.ptkTheme) {
+    window.ptkTheme.bindToggleButton(document.getElementById('theme-toggle-dashboard'));
+  }
 
   function escapeHtml(str) {
     return String(str ?? '')
@@ -17,12 +22,57 @@
     });
   }
 
-  function showGlobalAlert(msg, type = 'success') {
+  function getInitials(name) {
+    const parts = String(name || 'PT').trim().split(/\s+/);
+    return (parts[0]?.[0] || '') + (parts[1]?.[0] || parts[0]?.[1] || '');
+  }
+
+  let toastTimer = null;
+  function showToast(msg, type = 'success') {
     const el = document.getElementById('global-alert');
-    el.textContent = msg;
-    el.className = `alert ${type === 'error' ? 'alert-error' : 'alert-success'}`;
+    el.innerHTML = `<span>${escapeHtml(msg)}</span><div class="toast-bar"></div>`;
+    el.className = `toast ${type === 'error' ? 'toast-error' : 'toast-success'}`;
     el.classList.remove('hidden');
-    setTimeout(() => el.classList.add('hidden'), 5000);
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.add('hidden'), 4500);
+  }
+
+  function bindCopyButtons(rootEl) {
+    rootEl.querySelectorAll('.copy-btn').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const val = btn.getAttribute('data-copy');
+        try {
+          if (navigator.clipboard) {
+            await navigator.clipboard.writeText(val);
+          }
+          showToast(`Copied AWB ${val} to clipboard`);
+        } catch {
+          showToast(`AWB: ${val}`);
+        }
+      });
+    });
+  }
+
+  // Modal setup
+  const cancelModal = document.getElementById('cancel-modal');
+  const cancelModalDesc = document.getElementById('cancel-modal-desc');
+  document.getElementById('cancel-modal-close').addEventListener('click', () => {
+    cancelModal.classList.add('hidden');
+    pendingCancelCallback = null;
+  });
+  document.getElementById('cancel-modal-confirm').addEventListener('click', async () => {
+    cancelModal.classList.add('hidden');
+    if (pendingCancelCallback) {
+      const fn = pendingCancelCallback;
+      pendingCancelCallback = null;
+      await fn();
+    }
+  });
+
+  function openCancelModal(awb, onConfirm) {
+    cancelModalDesc.textContent = `Cancel shipment ${awb}? Because it is still in BOOKED status, the full freight charge will be credited back to the merchant wallet immediately.`;
+    pendingCancelCallback = onConfirm;
+    cancelModal.classList.remove('hidden');
   }
 
   async function apiJson(url, options = {}) {
@@ -61,19 +111,179 @@
     });
   }
 
+  function animateCount(el, targetValue, formatter) {
+    const duration = 550;
+    const start = performance.now();
+    function tick(now) {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      el.textContent = formatter(targetValue * eased);
+      if (progress < 1) {
+        requestAnimationFrame(tick);
+      } else {
+        el.textContent = formatter(targetValue);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+
   function renderKpis(items) {
     const strip = document.getElementById('kpi-strip');
     strip.innerHTML = items
       .map(
-        (item) => `
-        <div class="kpi-card" data-testid="${item.testId}">
-          <div class="kpi-label">${escapeHtml(item.label)}</div>
-          <div class="kpi-value ${item.mono ? 'mono' : ''}">${escapeHtml(item.value)}</div>
+        (item, idx) => `
+        <div
+          class="kpi-card"
+          style="--kpi-accent:${item.accent || 'var(--accent-orange)'};--kpi-icon-bg:${item.iconBg || 'var(--accent-orange-tint)'};"
+          data-testid="${item.testId}"
+        >
+          <div class="kpi-top">
+            <div class="kpi-label">${escapeHtml(item.label)}</div>
+            <div class="kpi-icon">${item.icon || ''}</div>
+          </div>
+          <div class="kpi-value ${item.mono ? 'mono' : ''}" data-kpi-idx="${idx}">${escapeHtml(item.value)}</div>
           ${item.sub ? `<div class="kpi-sub">${escapeHtml(item.sub)}</div>` : ''}
         </div>
       `
       )
       .join('');
+
+    items.forEach((item, idx) => {
+      if (typeof item.numericValue === 'number' && item.formatter) {
+        const valEl = strip.querySelector(`[data-kpi-idx="${idx}"]`);
+        if (valEl) animateCount(valEl, item.numericValue, item.formatter);
+      }
+    });
+  }
+
+  function renderAnalyticsCharts(shipments) {
+    const row = document.getElementById('analytics-row');
+    row.classList.remove('hidden');
+
+    // 1. Donut chart by status
+    const STATUS_META = [
+      { key: 'BOOKED', label: 'Booked', color: '#64748B' },
+      { key: 'PICKED_UP', label: 'Picked Up', color: '#3B82F6' },
+      { key: 'IN_TRANSIT', label: 'In Transit', color: '#2563EB' },
+      { key: 'OUT_FOR_DELIVERY', label: 'Out for Delivery', color: '#F59E0B' },
+      { key: 'DELIVERED', label: 'Delivered', color: '#15803D' },
+      { key: 'CANCELLED', label: 'Cancelled', color: '#DC2626' },
+    ];
+
+    const counts = {};
+    for (const s of shipments) {
+      counts[s.status] = (counts[s.status] || 0) + 1;
+    }
+
+    const total = shipments.length;
+    const radius = 58;
+    const circumference = 2 * Math.PI * radius;
+    let offset = 0;
+
+    const segments = STATUS_META.filter((m) => (counts[m.key] || 0) > 0).map((m) => {
+      const count = counts[m.key] || 0;
+      const pct = total > 0 ? count / total : 0;
+      const len = pct * circumference;
+      const seg = { ...m, count, pct: Math.round(pct * 100), len, offset };
+      offset += len;
+      return seg;
+    });
+
+    const donutContainer = document.getElementById('status-donut-container');
+    donutContainer.innerHTML = `
+      <div class="donut-svg-box">
+        <svg viewBox="0 0 156 156" width="156" height="156">
+          <circle cx="78" cy="78" r="${radius}" fill="none" stroke="var(--border-subtle)" stroke-width="18" />
+          ${segments
+            .map(
+              (seg) => `
+            <circle
+              cx="78"
+              cy="78"
+              r="${radius}"
+              fill="none"
+              stroke="${seg.color}"
+              stroke-width="18"
+              stroke-dasharray="${seg.len.toFixed(2)} ${circumference.toFixed(2)}"
+              stroke-dashoffset="${(-seg.offset).toFixed(2)}"
+              transform="rotate(-90 78 78)"
+            />`
+            )
+            .join('')}
+        </svg>
+        <div class="donut-center">
+          <strong class="mono">${total}</strong>
+          <span>Orders</span>
+        </div>
+      </div>
+      <div class="chart-legend">
+        ${
+          segments.length === 0
+            ? '<div style="color:var(--text-muted);font-size:13px;">No shipments yet</div>'
+            : segments
+                .map(
+                  (seg) => `
+              <div class="legend-row">
+                <span class="legend-left">
+                  <span class="legend-dot" style="background:${seg.color};"></span>
+                  ${escapeHtml(seg.label)}
+                </span>
+                <span class="mono" style="font-weight:700;">${seg.count} (${seg.pct}%)</span>
+              </div>
+            `
+                )
+                .join('')
+        }
+      </div>
+    `;
+
+    // 2. Zone Horizontal Bar Chart
+    const ZONES = ['LOCAL', 'REGIONAL', 'METRO', 'REMOTE'];
+    const zoneStats = ZONES.map((z) => {
+      const matching = shipments.filter((s) => s.zone === z && s.status !== 'CANCELLED');
+      const revenue = matching.reduce((acc, s) => acc + Number(s.totalCharge || 0), 0);
+      return { zone: z, count: matching.length, revenue };
+    });
+    const maxRev = Math.max(1, ...zoneStats.map((z) => z.revenue));
+
+    const barContainer = document.getElementById('zone-bar-container');
+    barContainer.innerHTML = zoneStats
+      .map(
+        (z) => `
+        <div class="hbar-row">
+          <div class="hbar-meta">
+            <span>${escapeHtml(z.zone)} <span style="color:var(--text-muted);font-weight:500;">(${z.count} orders)</span></span>
+            <span class="mono">${formatInr(z.revenue)}</span>
+          </div>
+          <div class="hbar-track">
+            <div class="hbar-fill" data-target-width="${Math.round((z.revenue / maxRev) * 100)}"></div>
+          </div>
+        </div>
+      `
+      )
+      .join('');
+
+    requestAnimationFrame(() => {
+      barContainer.querySelectorAll('.hbar-fill').forEach((bar) => {
+        bar.style.width = `${bar.getAttribute('data-target-width') || 0}%`;
+      });
+    });
+  }
+
+  function renderStatusBadge(status) {
+    const pulsing = status === 'IN_TRANSIT' || status === 'OUT_FOR_DELIVERY' ? ' badge-pulse' : '';
+    return `<span class="badge badge-${escapeHtml(status)}${pulsing}">${escapeHtml(status)}</span>`;
+  }
+
+  function renderAwbCell(awb) {
+    return `
+      <div class="awb-chip">
+        <a href="/track?awb=${encodeURIComponent(awb)}" class="mono" style="font-weight:700;">${escapeHtml(awb)}</a>
+        <button type="button" class="copy-btn" data-copy="${escapeHtml(awb)}" title="Copy AWB">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        </button>
+      </div>
+    `;
   }
 
   async function initAdmin() {
@@ -93,10 +303,49 @@
     async function refreshAdminSummary() {
       const s = await apiJson('/api/dashboard/summary');
       renderKpis([
-        { label: 'Active Shipments', value: String(s.activeShipments), sub: `${s.totalShipments} total orders`, testId: 'kpi-active-shipments' },
-        { label: 'Delivered Count', value: String(s.deliveredCount), sub: 'Completed deliveries', testId: 'kpi-delivered-count' },
-        { label: 'Serviceable Pincodes', value: `${s.serviceablePincodes} / ${s.totalPincodes}`, sub: 'Active Indian zones', testId: 'kpi-serviceable-pincodes' },
-        { label: 'Total Revenue', value: formatInr(s.totalRevenue), sub: s.hubName, mono: true, testId: 'kpi-total-revenue' },
+        {
+          label: 'Active Shipments',
+          value: String(s.activeShipments),
+          numericValue: s.activeShipments,
+          formatter: (v) => String(Math.round(v)),
+          sub: `${s.totalShipments} total orders`,
+          accent: '#2563EB',
+          iconBg: 'var(--info-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>',
+          testId: 'kpi-active-shipments',
+        },
+        {
+          label: 'Delivered Count',
+          value: String(s.deliveredCount),
+          numericValue: s.deliveredCount,
+          formatter: (v) => String(Math.round(v)),
+          sub: 'Completed deliveries',
+          accent: '#15803D',
+          iconBg: 'var(--success-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
+          testId: 'kpi-delivered-count',
+        },
+        {
+          label: 'Serviceable Pincodes',
+          value: `${s.serviceablePincodes} / ${s.totalPincodes}`,
+          sub: 'Active Indian zones',
+          accent: '#F59E0B',
+          iconBg: 'var(--warn-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+          testId: 'kpi-serviceable-pincodes',
+        },
+        {
+          label: 'Total Revenue',
+          value: formatInr(s.totalRevenue),
+          numericValue: s.totalRevenue,
+          formatter: formatInr,
+          sub: s.hubName,
+          mono: true,
+          accent: '#EA580C',
+          iconBg: 'var(--accent-orange-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3a4 4 0 0 0 0-8"/></svg>',
+          testId: 'kpi-total-revenue',
+        },
       ]);
     }
 
@@ -108,9 +357,13 @@
       if (status) qs.set('status', status);
 
       const data = await apiJson(`/api/shipments?${qs.toString()}`);
+      if (!search && !status) {
+        renderAnalyticsCharts(data.shipments);
+      }
+
       const tbody = document.getElementById('admin-shipments-tbody');
       if (data.shipments.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);">No shipments found</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--text-muted);padding:24px;">No shipments match the current filter</td></tr>';
         return;
       }
 
@@ -118,15 +371,15 @@
         .map(
           (s) => `
           <tr data-testid="shipment-row-${escapeHtml(s.awbNumber)}">
-            <td><a href="/track?awb=${encodeURIComponent(s.awbNumber)}" class="mono" style="font-weight:700;">${escapeHtml(s.awbNumber)}</a></td>
-            <td>${escapeHtml(s.merchantCompany || s.merchantName || '')}</td>
-            <td>${escapeHtml(s.originCity)} (${escapeHtml(s.originPincode)}) &rarr; ${escapeHtml(s.destCity)} (${escapeHtml(s.destPincode)})</td>
+            <td>${renderAwbCell(s.awbNumber)}</td>
+            <td><strong>${escapeHtml(s.merchantCompany || s.merchantName || '')}</strong></td>
+            <td>${escapeHtml(s.originCity)} <span class="mono" style="color:var(--text-muted);">(${escapeHtml(s.originPincode)})</span> &rarr; ${escapeHtml(s.destCity)} <span class="mono" style="color:var(--text-muted);">(${escapeHtml(s.destPincode)})</span></td>
             <td><span class="badge badge-zone">${escapeHtml(s.zone)}</span></td>
             <td>${escapeHtml(s.receiverName)}</td>
-            <td>${escapeHtml(s.paymentMode)}${s.paymentMode === 'COD' ? ` (${formatInr(s.codAmount)})` : ''}</td>
+            <td>${escapeHtml(s.paymentMode)}${s.paymentMode === 'COD' ? ` <span class="mono">(${formatInr(s.codAmount)})</span>` : ''}</td>
             <td class="num-col mono">${s.chargeableWeightKg.toFixed(2)} kg</td>
-            <td class="num-col mono">${formatInr(s.totalCharge)}</td>
-            <td><span class="badge badge-${escapeHtml(s.status)}">${escapeHtml(s.status)}</span></td>
+            <td class="num-col mono" style="font-weight:700;">${formatInr(s.totalCharge)}</td>
+            <td>${renderStatusBadge(s.status)}</td>
             <td style="white-space:nowrap;">
               <a class="btn btn-secondary btn-sm" href="/api/shipments/${encodeURIComponent(s.awbNumber)}/label" target="_blank">Label</a>
               ${
@@ -140,16 +393,19 @@
         )
         .join('');
 
+      bindCopyButtons(tbody);
       tbody.querySelectorAll('.admin-cancel-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
+        btn.addEventListener('click', () => {
           const awb = btn.getAttribute('data-awb');
-          try {
-            await apiJson(`/api/shipments/${encodeURIComponent(awb)}/cancel`, { method: 'POST' });
-            showGlobalAlert(`Cancelled ${awb} and refunded freight to merchant wallet.`);
-            await Promise.all([refreshAdminSummary(), loadAdminShipments()]);
-          } catch (err) {
-            showGlobalAlert(err.message, 'error');
-          }
+          openCancelModal(awb, async () => {
+            try {
+              await apiJson(`/api/shipments/${encodeURIComponent(awb)}/cancel`, { method: 'POST' });
+              showToast(`Cancelled ${awb} and refunded freight to merchant wallet.`);
+              await Promise.all([refreshAdminSummary(), loadAdminShipments()]);
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          });
         });
       });
     }
@@ -162,7 +418,7 @@
           (p) => `
           <tr data-testid="pincode-row-${escapeHtml(p.pincode)}">
             <td class="mono" style="font-weight:700;">${escapeHtml(p.pincode)}</td>
-            <td>${escapeHtml(p.city)}</td>
+            <td><strong>${escapeHtml(p.city)}</strong></td>
             <td>${escapeHtml(p.state)}</td>
             <td><span class="badge badge-zone">${escapeHtml(p.zone)}</span></td>
             <td class="num-col mono">${p.slaDays}</td>
@@ -206,10 +462,10 @@
               method: 'PATCH',
               body: JSON.stringify({ serviceable: next }),
             });
-            showGlobalAlert(`Updated serviceability for ${pin}`);
+            showToast(`Updated serviceability for ${pin}`);
             await Promise.all([refreshAdminSummary(), loadPincodes()]);
           } catch (err) {
-            showGlobalAlert(err.message, 'error');
+            showToast(err.message, 'error');
           }
         });
       });
@@ -223,17 +479,34 @@
               method: 'PATCH',
               body: JSON.stringify({ codAllowed: next }),
             });
-            showGlobalAlert(`Updated COD flag for ${pin}`);
+            showToast(`Updated COD flag for ${pin}`);
             await loadPincodes();
           } catch (err) {
-            showGlobalAlert(err.message, 'error');
+            showToast(err.message, 'error');
           }
         });
       });
     }
 
+    const statusSelect = document.getElementById('admin-status-filter');
+    const filterPills = document.querySelectorAll('#admin-filter-pills .filter-pill');
+    filterPills.forEach((pill) => {
+      pill.addEventListener('click', () => {
+        filterPills.forEach((p) => p.classList.remove('active'));
+        pill.classList.add('active');
+        statusSelect.value = pill.getAttribute('data-status') || '';
+        loadAdminShipments();
+      });
+    });
+
+    statusSelect.addEventListener('change', () => {
+      filterPills.forEach((p) => {
+        p.classList.toggle('active', (p.getAttribute('data-status') || '') === statusSelect.value);
+      });
+      loadAdminShipments();
+    });
+
     document.getElementById('admin-search-input').addEventListener('input', loadAdminShipments);
-    document.getElementById('admin-status-filter').addEventListener('change', loadAdminShipments);
 
     await Promise.all([refreshAdminSummary(), loadAdminShipments(), loadPincodes()]);
   }
@@ -289,23 +562,138 @@
       bookCodEl.disabled = !isCod;
       if (!isCod) bookCodEl.value = '0';
       else if (Number(bookCodEl.value) <= 0) bookCodEl.value = '1500';
+      updateLiveReceipt(false);
     });
+
+    async function updateLiveReceipt(showBookingErrorOnFail) {
+      const errEl = document.getElementById('booking-error');
+      const receiptSubtitle = document.getElementById('receipt-route-subtitle');
+      const receiptZone = document.getElementById('receipt-zone-badge');
+      const receiptBody = document.getElementById('receipt-body');
+      if (showBookingErrorOnFail) errEl.classList.add('hidden');
+
+      try {
+        const rate = await apiJson('/api/rates/calculate', {
+          method: 'POST',
+          body: JSON.stringify({
+            originPincode: bookOrigin.value,
+            destPincode: bookDest.value,
+            actualWeightKg: Number(document.getElementById('book-weight').value),
+            lengthCm: Number(document.getElementById('book-length').value),
+            widthCm: Number(document.getElementById('book-width').value),
+            heightCm: Number(document.getElementById('book-height').value),
+            paymentMode: bookModeEl.value,
+            codAmount: Number(bookCodEl.value),
+          }),
+        });
+
+        receiptSubtitle.textContent = `${rate.originCity} (${rate.originPincode}) → ${rate.destCity} (${rate.destPincode}) · ${rate.slaDays}d SLA`;
+        receiptZone.textContent = rate.zone;
+
+        const maxWt = Math.max(0.5, rate.actualWeightKg, rate.volumetricWeightKg);
+        const actPct = Math.round((rate.actualWeightKg / maxWt) * 100);
+        const volPct = Math.round((rate.volumetricWeightKg / maxWt) * 100);
+
+        receiptBody.innerHTML = `
+          <div class="weight-compare-bar">
+            <div style="display:flex;justify-content:space-between;font-size:11.5px;">
+              <span>Actual: <strong class="mono">${rate.actualWeightKg.toFixed(2)} kg</strong></span>
+              <span>Volumetric: <strong class="mono">${rate.volumetricWeightKg.toFixed(2)} kg</strong></span>
+            </div>
+            <div class="hbar-track" style="height:6px;"><div style="height:100%;width:${actPct}%;background:var(--info-blue);border-radius:999px;"></div></div>
+            <div class="hbar-track" style="height:6px;"><div style="height:100%;width:${volPct}%;background:var(--accent-orange);border-radius:999px;"></div></div>
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:2px;">
+              <span style="font-size:11.5px;color:var(--text-muted);">Billed Slab</span>
+              <span class="badge badge-BOOKED mono">${rate.chargeableWeightKg.toFixed(2)} kg (${rate.slabs} &times; 0.5kg)</span>
+            </div>
+          </div>
+
+          <div class="receipt-line"><span>Base Freight (${rate.slabs} &times; ₹${rate.ratePerSlab})</span><span class="mono">${formatInr(rate.baseFreight)}</span></div>
+          <div class="receipt-line"><span>Fuel Surcharge (8%)</span><span class="mono">${formatInr(rate.fuelSurcharge)}</span></div>
+          <div class="receipt-line"><span>COD Handling Fee</span><span class="mono">${formatInr(rate.codFee)}</span></div>
+          <div class="receipt-line"><span>GST (18%)</span><span class="mono">${formatInr(rate.gstAmount)}</span></div>
+
+          <div class="receipt-total">
+            <span style="font-weight:700;color:var(--text-primary);">Total Payable</span>
+            <strong class="mono" style="font-size:20px;color:var(--accent-orange);">${formatInr(rate.totalCharge)}</strong>
+          </div>
+        `;
+      } catch (err) {
+        receiptZone.textContent = 'CHECK';
+        receiptSubtitle.textContent = 'Validation required';
+        receiptBody.innerHTML = `<div class="alert alert-error" style="margin:0;">${escapeHtml(err.message)}</div>`;
+        if (showBookingErrorOnFail) {
+          errEl.textContent = err.message;
+          errEl.classList.remove('hidden');
+        }
+      }
+    }
+
+    ['book-origin', 'book-dest', 'book-weight', 'book-length', 'book-width', 'book-height', 'book-cod-amount'].forEach(
+      (id) => {
+        document.getElementById(id).addEventListener('change', () => updateLiveReceipt(false));
+      }
+    );
 
     async function refreshMerchantSummary() {
       const s = await apiJson('/api/dashboard/summary');
       renderKpis([
-        { label: 'Wallet Balance', value: formatInr(s.walletBalance), sub: s.companyName, mono: true, testId: 'kpi-wallet-balance' },
-        { label: 'Active Shipments', value: String(s.activeShipments), sub: `${s.totalShipments} total booked`, testId: 'kpi-active-shipments' },
-        { label: 'Delivered Count', value: String(s.deliveredCount), sub: 'Completed orders', testId: 'kpi-delivered-count' },
-        { label: 'Total Freight Spent', value: formatInr(s.totalSpent), sub: 'Excluding cancelled', mono: true, testId: 'kpi-total-spent' },
+        {
+          label: 'Wallet Balance',
+          value: formatInr(s.walletBalance),
+          numericValue: s.walletBalance,
+          formatter: formatInr,
+          sub: s.companyName,
+          mono: true,
+          accent: '#15803D',
+          iconBg: 'var(--success-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></svg>',
+          testId: 'kpi-wallet-balance',
+        },
+        {
+          label: 'Active Shipments',
+          value: String(s.activeShipments),
+          numericValue: s.activeShipments,
+          formatter: (v) => String(Math.round(v)),
+          sub: `${s.totalShipments} total booked`,
+          accent: '#2563EB',
+          iconBg: 'var(--info-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>',
+          testId: 'kpi-active-shipments',
+        },
+        {
+          label: 'Delivered Count',
+          value: String(s.deliveredCount),
+          numericValue: s.deliveredCount,
+          formatter: (v) => String(Math.round(v)),
+          sub: 'Completed orders',
+          accent: '#F59E0B',
+          iconBg: 'var(--warn-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
+          testId: 'kpi-delivered-count',
+        },
+        {
+          label: 'Total Freight Spent',
+          value: formatInr(s.totalSpent),
+          numericValue: s.totalSpent,
+          formatter: formatInr,
+          sub: 'Excluding cancelled',
+          mono: true,
+          accent: '#EA580C',
+          iconBg: 'var(--accent-orange-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3a4 4 0 0 0 0-8"/></svg>',
+          testId: 'kpi-total-spent',
+        },
       ]);
     }
 
     async function loadMerchantShipments() {
       const data = await apiJson('/api/shipments');
+      renderAnalyticsCharts(data.shipments);
+
       const tbody = document.getElementById('merchant-shipments-tbody');
       if (data.shipments.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);">No shipments booked yet</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:24px;">No shipments booked yet</td></tr>';
         return;
       }
 
@@ -313,14 +701,14 @@
         .map(
           (s) => `
           <tr data-testid="shipment-row-${escapeHtml(s.awbNumber)}">
-            <td><a href="/track?awb=${encodeURIComponent(s.awbNumber)}" class="mono" style="font-weight:700;">${escapeHtml(s.awbNumber)}</a></td>
-            <td>${escapeHtml(s.originCity)} (${escapeHtml(s.originPincode)}) &rarr; ${escapeHtml(s.destCity)} (${escapeHtml(s.destPincode)})</td>
+            <td>${renderAwbCell(s.awbNumber)}</td>
+            <td>${escapeHtml(s.originCity)} <span class="mono" style="color:var(--text-muted);">(${escapeHtml(s.originPincode)})</span> &rarr; ${escapeHtml(s.destCity)} <span class="mono" style="color:var(--text-muted);">(${escapeHtml(s.destPincode)})</span></td>
             <td><span class="badge badge-zone">${escapeHtml(s.zone)}</span></td>
             <td>${escapeHtml(s.receiverName)}</td>
-            <td>${escapeHtml(s.paymentMode)}${s.paymentMode === 'COD' ? ` (${formatInr(s.codAmount)})` : ''}</td>
+            <td>${escapeHtml(s.paymentMode)}${s.paymentMode === 'COD' ? ` <span class="mono">(${formatInr(s.codAmount)})</span>` : ''}</td>
             <td class="num-col mono">${s.chargeableWeightKg.toFixed(2)} kg</td>
-            <td class="num-col mono">${formatInr(s.totalCharge)}</td>
-            <td><span class="badge badge-${escapeHtml(s.status)}">${escapeHtml(s.status)}</span></td>
+            <td class="num-col mono" style="font-weight:700;">${formatInr(s.totalCharge)}</td>
+            <td>${renderStatusBadge(s.status)}</td>
             <td style="white-space:nowrap;">
               <a class="btn btn-secondary btn-sm" href="/api/shipments/${encodeURIComponent(s.awbNumber)}/label" target="_blank" data-testid="label-btn-${escapeHtml(s.awbNumber)}">Label</a>
               ${
@@ -334,16 +722,19 @@
         )
         .join('');
 
+      bindCopyButtons(tbody);
       tbody.querySelectorAll('.merchant-cancel-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
+        btn.addEventListener('click', () => {
           const awb = btn.getAttribute('data-awb');
-          try {
-            const res = await apiJson(`/api/shipments/${encodeURIComponent(awb)}/cancel`, { method: 'POST' });
-            showGlobalAlert(`Cancelled ${awb}. Refunded ${formatInr(res.refundedAmount)} to wallet.`);
-            await Promise.all([refreshMerchantSummary(), loadMerchantShipments(), loadWalletLedger()]);
-          } catch (err) {
-            showGlobalAlert(err.message, 'error');
-          }
+          openCancelModal(awb, async () => {
+            try {
+              const res = await apiJson(`/api/shipments/${encodeURIComponent(awb)}/cancel`, { method: 'POST' });
+              showToast(`Cancelled ${awb}. Refunded ${formatInr(res.refundedAmount)} to wallet.`);
+              await Promise.all([refreshMerchantSummary(), loadMerchantShipments(), loadWalletLedger()]);
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          });
         });
       });
     }
@@ -352,7 +743,7 @@
       const data = await apiJson('/api/wallet');
       const tbody = document.getElementById('wallet-ledger-tbody');
       if (data.transactions.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">No transactions yet</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No transactions yet</td></tr>';
         return;
       }
 
@@ -375,48 +766,7 @@
         .join('');
     }
 
-    document.getElementById('preview-rate-btn').addEventListener('click', async () => {
-      const errEl = document.getElementById('booking-error');
-      const previewEl = document.getElementById('book-rate-preview');
-      errEl.classList.add('hidden');
-      previewEl.classList.add('hidden');
-
-      try {
-        const rate = await apiJson('/api/rates/calculate', {
-          method: 'POST',
-          body: JSON.stringify({
-            originPincode: bookOrigin.value,
-            destPincode: bookDest.value,
-            actualWeightKg: Number(document.getElementById('book-weight').value),
-            lengthCm: Number(document.getElementById('book-length').value),
-            widthCm: Number(document.getElementById('book-width').value),
-            heightCm: Number(document.getElementById('book-height').value),
-            paymentMode: bookModeEl.value,
-            codAmount: Number(bookCodEl.value),
-          }),
-        });
-
-        previewEl.innerHTML = `
-          <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:12px;align-items:center;">
-            <div>
-              <strong>Zone:</strong> ${escapeHtml(rate.zone)} (${escapeHtml(rate.originCity)} &rarr; ${escapeHtml(rate.destCity)}) &middot;
-              <strong>Volumetric:</strong> ${rate.volumetricWeightKg.toFixed(2)} kg &middot;
-              <strong>Chargeable:</strong> ${rate.chargeableWeightKg.toFixed(2)} kg (${rate.slabs} slabs)
-            </div>
-            <div class="mono" style="font-size:15px;font-weight:700;color:var(--accent-orange);">
-              Total: ${formatInr(rate.totalCharge)}
-              <span style="font-size:12px;color:var(--text-muted);font-weight:400;">
-                (Base ${formatInr(rate.baseFreight)} + Fuel ${formatInr(rate.fuelSurcharge)} + COD ${formatInr(rate.codFee)} + GST ${formatInr(rate.gstAmount)})
-              </span>
-            </div>
-          </div>
-        `;
-        previewEl.classList.remove('hidden');
-      } catch (err) {
-        errEl.textContent = err.message;
-        errEl.classList.remove('hidden');
-      }
-    });
+    document.getElementById('preview-rate-btn').addEventListener('click', () => updateLiveReceipt(true));
 
     document.getElementById('book-shipment-form').addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -450,11 +800,13 @@
           res.shipment.awbNumber
         )}/label" target="_blank">Print Label &rarr;</a>`;
         okEl.classList.remove('hidden');
+        showToast(`Booked ${res.shipment.awbNumber} (${formatInr(res.shipment.totalCharge)})`);
 
         await Promise.all([refreshMerchantSummary(), loadMerchantShipments(), loadWalletLedger()]);
       } catch (err) {
         errEl.textContent = err.message;
         errEl.classList.remove('hidden');
+        showToast(err.message, 'error');
       }
     });
 
@@ -518,6 +870,7 @@
         alertEl.textContent = `Added ${formatInr(amount)}. New balance: ${formatInr(res.walletBalance)}`;
         alertEl.className = 'alert alert-success';
         alertEl.classList.remove('hidden');
+        showToast(`Wallet topped up by ${formatInr(amount)}`);
         await Promise.all([refreshMerchantSummary(), loadWalletLedger()]);
       } catch (err) {
         alertEl.textContent = err.message;
@@ -526,7 +879,12 @@
       }
     });
 
-    await Promise.all([refreshMerchantSummary(), loadMerchantShipments(), loadWalletLedger()]);
+    await Promise.all([
+      refreshMerchantSummary(),
+      loadMerchantShipments(),
+      loadWalletLedger(),
+      updateLiveReceipt(false),
+    ]);
   }
 
   async function initRider() {
@@ -536,14 +894,42 @@
     const s = await apiJson('/api/dashboard/summary');
     document.getElementById('rider-hub-title').textContent = `Field Rider Overview — ${s.hubName}`;
     renderKpis([
-      { label: 'Assigned Hub', value: s.hubName, sub: s.city, testId: 'kpi-rider-hub' },
-      { label: 'Active Assigned', value: String(s.assignedActive), sub: 'Awaiting Phase 2 scan', testId: 'kpi-rider-active' },
-      { label: 'Delivered Count', value: String(s.deliveredCount), sub: 'Completed deliveries', testId: 'kpi-rider-delivered' },
+      {
+        label: 'Assigned Hub',
+        value: s.hubName,
+        sub: s.city,
+        accent: '#EA580C',
+        iconBg: 'var(--accent-orange-tint)',
+        icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+        testId: 'kpi-rider-hub',
+      },
+      {
+        label: 'Active Assigned',
+        value: String(s.assignedActive),
+        numericValue: s.assignedActive,
+        formatter: (v) => String(Math.round(v)),
+        sub: 'Awaiting Phase 2 scan',
+        accent: '#F59E0B',
+        iconBg: 'var(--warn-tint)',
+        icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+        testId: 'kpi-rider-active',
+      },
+      {
+        label: 'Delivered Count',
+        value: String(s.deliveredCount),
+        numericValue: s.deliveredCount,
+        formatter: (v) => String(Math.round(v)),
+        sub: 'Completed deliveries',
+        accent: '#15803D',
+        iconBg: 'var(--success-tint)',
+        icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
+        testId: 'kpi-rider-delivered',
+      },
     ]);
 
     const tbody = document.getElementById('rider-shipments-tbody');
     if (s.assignedShipments.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);">No shipments assigned yet</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No shipments assigned yet</td></tr>';
       return;
     }
 
@@ -551,16 +937,17 @@
       .map(
         (sh) => `
         <tr>
-          <td><a href="/track?awb=${encodeURIComponent(sh.awbNumber)}" class="mono" style="font-weight:700;">${escapeHtml(sh.awbNumber)}</a></td>
-          <td>${escapeHtml(sh.destCity)} (${escapeHtml(sh.destPincode)})</td>
+          <td>${renderAwbCell(sh.awbNumber)}</td>
+          <td>${escapeHtml(sh.destCity)} <span class="mono">(${escapeHtml(sh.destPincode)})</span></td>
           <td>${escapeHtml(sh.paymentMode)}</td>
           <td class="num-col mono">${sh.paymentMode === 'COD' ? formatInr(sh.codAmount) : '-'}</td>
           <td class="mono">${escapeHtml(sh.promisedDate)}</td>
-          <td><span class="badge badge-${escapeHtml(sh.status)}">${escapeHtml(sh.status)}</span></td>
+          <td>${renderStatusBadge(sh.status)}</td>
         </tr>
       `
       )
       .join('');
+    bindCopyButtons(tbody);
   }
 
   async function bootstrap() {
@@ -570,6 +957,8 @@
 
       document.getElementById('nav-user-name').textContent = currentUser.name;
       document.getElementById('nav-user-meta').textContent = `${currentUser.role} · ${currentUser.hubName || currentUser.city}`;
+      document.getElementById('nav-user-avatar').textContent = getInitials(currentUser.name).toUpperCase();
+      document.getElementById('live-hub-text').textContent = `${currentUser.hubName || currentUser.city} · LIVE`;
 
       document.getElementById('logout-btn').addEventListener('click', async () => {
         await fetch('/api/auth/logout', { method: 'POST' });

@@ -413,33 +413,40 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
 <head>
   <meta charset="UTF-8" />
   <title>AWB Label - ${escapeHtml(s.awbNumber)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
   <style>
-    body { font-family: Arial, Helvetica, sans-serif; background: #F4F5F7; color: #111827; margin: 24px; }
-    .toolbar { max-width: 560px; margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: center; }
-    .btn { background: #EA580C; color: #FFFFFF; border: none; padding: 8px 16px; font-weight: 600; border-radius: 4px; cursor: pointer; }
-    .label-box { max-width: 560px; margin: 0 auto; background: #FFFFFF; border: 2px solid #111827; padding: 18px; }
-    .row { display: flex; justify-content: space-between; border-bottom: 1px solid #D1D5DB; padding: 10px 0; gap: 12px; }
+    body { font-family: "Plus Jakarta Sans", Arial, sans-serif; background: #F8FAFC; color: #0F172A; margin: 28px; }
+    .toolbar { max-width: 580px; margin: 0 auto 14px; display: flex; justify-content: space-between; align-items: center; }
+    .back-link { color: #475569; text-decoration: none; font-size: 13.5px; font-weight: 600; }
+    .back-link:hover { color: #0F172A; }
+    .btn { background: linear-gradient(135deg, #EA580C 0%, #DC2626 100%); color: #FFFFFF; border: none; padding: 9px 18px; font-weight: 700; font-size: 13px; border-radius: 8px; cursor: pointer; font-family: inherit; box-shadow: 0 4px 10px rgba(234,88,12,0.25); }
+    .label-box { max-width: 580px; margin: 0 auto; background: #FFFFFF; border: 2px solid #0F172A; border-radius: 12px; padding: 20px; box-shadow: 0 12px 28px -8px rgba(15,23,42,0.12); }
+    .row { display: flex; justify-content: space-between; border-bottom: 1px solid #CBD5E1; padding: 12px 0; gap: 14px; }
     .row:last-child { border-bottom: none; }
-    .brand { font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
-    .zone-pill { border: 1px solid #111827; padding: 3px 8px; font-weight: 700; font-size: 12px; }
-    .awb { font-family: Consolas, monospace; font-size: 20px; font-weight: 700; letter-spacing: 1px; margin-top: 6px; }
-    .muted { color: #4B5563; font-size: 12px; text-transform: uppercase; margin-bottom: 4px; }
+    .brand { font-size: 18px; font-weight: 800; letter-spacing: -0.02em; display: flex; align-items: center; gap: 8px; }
+    .brand-badge { display: inline-flex; width: 26px; height: 26px; align-items: center; justify-content: center; border-radius: 6px; background: #EA580C; color: #FFFFFF; font-family: "JetBrains Mono", monospace; font-size: 12px; }
+    .zone-pill { border: 1.5px solid #0F172A; border-radius: 999px; padding: 4px 12px; font-weight: 700; font-size: 12px; font-family: "JetBrains Mono", monospace; }
+    .awb { font-family: "JetBrains Mono", Consolas, monospace; font-size: 21px; font-weight: 700; letter-spacing: 1.5px; margin-top: 8px; }
+    .muted { color: #64748B; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 4px; }
     .strong { font-weight: 700; font-size: 14px; }
-    .cod-banner { background: #FFF7ED; border: 1px solid #EA580C; padding: 8px 12px; font-weight: 700; color: #C2410C; text-align: center; }
-    .prepaid-banner { background: #F0FDF4; border: 1px solid #15803D; padding: 8px 12px; font-weight: 700; color: #15803D; text-align: center; }
-    @media print { .toolbar { display: none; } body { background: #FFFFFF; margin: 0; } }
+    .mono { font-family: "JetBrains Mono", monospace; }
+    .cod-banner { background: #FFF7ED; border: 1.5px solid #EA580C; border-radius: 8px; padding: 10px 14px; font-weight: 800; color: #C2410C; text-align: center; letter-spacing: 0.02em; }
+    .prepaid-banner { background: #F0FDF4; border: 1.5px solid #15803D; border-radius: 8px; padding: 10px 14px; font-weight: 800; color: #15803D; text-align: center; letter-spacing: 0.02em; }
+    @media print { .toolbar { display: none; } body { background: #FFFFFF; margin: 0; } .label-box { box-shadow: none; border-radius: 0; } }
   </style>
 </head>
 <body>
   <div class="toolbar">
-    <a href="/dashboard" style="color:#4B5563;text-decoration:none;font-size:14px;">&larr; Back to Dashboard</a>
+    <a class="back-link" href="/dashboard">&larr; Back to Dashboard</a>
     <button class="btn" data-testid="print-label-btn" onclick="window.print()">Print Shipping Label</button>
   </div>
   <div class="label-box" data-testid="awb-label-sheet">
     <div class="row" style="align-items:center;">
       <div>
-        <div class="brand">PARCELTRACK OMS</div>
-        <div style="font-size:12px;color:#4B5563;">Surface &amp; Air Express Logistics</div>
+        <div class="brand"><span class="brand-badge">PT</span>PARCELTRACK OMS</div>
+        <div style="font-size:12px;color:#64748B;margin-top:2px;">Surface &amp; Air Express Logistics</div>
       </div>
       <div class="zone-pill">${escapeHtml(s.zone)} | SLA ${escapeHtml(s.promisedDate)}</div>
     </div>
@@ -452,34 +459,34 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
         <div class="muted">Ship To (Consignee)</div>
         <div class="strong">${escapeHtml(s.receiverName)}</div>
         <div style="font-size:13px;margin-top:4px;">${escapeHtml(s.receiverAddress)}</div>
-        <div style="font-size:13px;margin-top:4px;"><strong>PIN: ${escapeHtml(s.destPincode)}</strong> (${escapeHtml(s.destCity || '')})</div>
-        <div style="font-size:13px;margin-top:2px;">Phone: ${escapeHtml(s.receiverPhone)}</div>
+        <div style="font-size:13px;margin-top:4px;"><strong class="mono">PIN: ${escapeHtml(s.destPincode)}</strong> (${escapeHtml(s.destCity || '')})</div>
+        <div style="font-size:13px;margin-top:2px;">Phone: <span class="mono">${escapeHtml(s.receiverPhone)}</span></div>
       </div>
-      <div style="width:180px;border-left:1px solid #D1D5DB;padding-left:12px;">
+      <div style="width:190px;border-left:1px solid #CBD5E1;padding-left:14px;">
         <div class="muted">Shipper</div>
         <div class="strong">${escapeHtml(s.merchantCompany || s.merchantName || '')}</div>
-        <div style="font-size:13px;margin-top:4px;">Origin: ${escapeHtml(s.originCity || '')} (${escapeHtml(s.originPincode)})</div>
+        <div style="font-size:13px;margin-top:4px;">Origin: ${escapeHtml(s.originCity || '')} (<span class="mono">${escapeHtml(s.originPincode)}</span>)</div>
       </div>
     </div>
     <div class="row">
       <div>
         <div class="muted">Chargeable Weight</div>
-        <div class="strong">${s.chargeableWeightKg.toFixed(2)} kg (Act: ${s.actualWeightKg.toFixed(2)} kg)</div>
+        <div class="strong mono">${s.chargeableWeightKg.toFixed(2)} kg <span style="font-weight:500;color:#64748B;">(Act: ${s.actualWeightKg.toFixed(2)} kg)</span></div>
       </div>
       <div>
         <div class="muted">Dimensions (cm)</div>
-        <div class="strong">${s.lengthCm} x ${s.widthCm} x ${s.heightCm}</div>
+        <div class="strong mono">${s.lengthCm} x ${s.widthCm} x ${s.heightCm}</div>
       </div>
       <div>
         <div class="muted">Total Freight</div>
-        <div class="strong">&#8377;${s.totalCharge.toFixed(2)}</div>
+        <div class="strong mono">&#8377;${s.totalCharge.toFixed(2)}</div>
       </div>
     </div>
-    <div style="padding-top:10px;">
+    <div style="padding-top:12px;">
       ${
         s.paymentMode === 'COD'
-          ? `<div class="cod-banner">CASH ON DELIVERY — COLLECT &#8377;${s.codAmount.toFixed(2)}</div>`
-          : `<div class="prepaid-banner">PREPAID SHIPMENT — DO NOT COLLECT CASH</div>`
+          ? `<div class="cod-banner">CASH ON DELIVERY &mdash; COLLECT &#8377;${s.codAmount.toFixed(2)}</div>`
+          : `<div class="prepaid-banner">PREPAID SHIPMENT &mdash; DO NOT COLLECT CASH</div>`
       }
     </div>
   </div>

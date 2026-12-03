@@ -3,9 +3,15 @@
   const awbInput = document.getElementById('awb-input');
   const errorBox = document.getElementById('track-error');
   const resultSection = document.getElementById('track-result');
+  const stepperWrap = document.getElementById('stepper-wrap');
   const stepperEl = document.getElementById('stepper');
+  const stepperFill = document.getElementById('stepper-fill');
   const cancelledBanner = document.getElementById('cancelled-banner');
-  const eventsTbody = document.getElementById('events-tbody');
+  const eventsListEl = document.getElementById('events-tbody');
+
+  if (window.ptkTheme) {
+    window.ptkTheme.bindToggleButton(document.getElementById('theme-toggle-track'));
+  }
 
   const MILESTONES = [
     { key: 'BOOKED', label: 'Booked' },
@@ -16,7 +22,7 @@
   ];
 
   function escapeHtml(str) {
-    return String(str)
+    return String(str ?? '')
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
@@ -26,14 +32,26 @@
   function renderStepper(status) {
     if (status === 'CANCELLED') {
       cancelledBanner.classList.remove('hidden');
-      stepperEl.classList.add('hidden');
+      stepperWrap.classList.add('hidden');
       return;
     }
 
     cancelledBanner.classList.add('hidden');
-    stepperEl.classList.remove('hidden');
+    stepperWrap.classList.remove('hidden');
 
     const currentIndex = MILESTONES.findIndex((m) => m.key === status);
+    const fillPercent =
+      status === 'DELIVERED'
+        ? 100
+        : currentIndex <= 0
+          ? 0
+          : Math.round((currentIndex / (MILESTONES.length - 1)) * 100);
+
+    stepperFill.style.width = '0%';
+    requestAnimationFrame(() => {
+      stepperFill.style.width = `${fillPercent}%`;
+    });
+
     stepperEl.innerHTML = MILESTONES.map((m, idx) => {
       let cls = 'step-item';
       let mark = String(idx + 1);
@@ -57,6 +75,10 @@
     if (!awb) return;
     awbInput.value = awb;
 
+    document.querySelectorAll('.sample-awb-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-awb') === awb);
+    });
+
     errorBox.classList.add('hidden');
     resultSection.classList.add('hidden');
 
@@ -73,25 +95,33 @@
       document.getElementById('res-awb').textContent = data.awbNumber;
       const badge = document.getElementById('res-status-badge');
       badge.textContent = data.status;
-      badge.className = `badge badge-${data.status}`;
+      const pulseClass =
+        data.status === 'IN_TRANSIT' || data.status === 'OUT_FOR_DELIVERY' ? ' badge-pulse' : '';
+      badge.className = `badge badge-${data.status}${pulseClass}`;
 
       document.getElementById('res-origin').textContent = `${data.originCity} (${data.originPincode})`;
       document.getElementById('res-dest').textContent = `${data.destCity} (${data.destPincode})`;
-      document.getElementById('res-zone-pay').textContent = `${data.zone} / ${data.paymentMode}`;
+      document.getElementById('res-zone-pay').textContent = `${data.zone} · ${data.paymentMode}`;
       document.getElementById('res-promised').textContent = data.promisedDate;
 
       renderStepper(data.status);
 
       const ordered = [...(data.events || [])].reverse();
-      eventsTbody.innerHTML = ordered
+      eventsListEl.innerHTML = ordered
         .map(
-          (ev) => `
-          <tr>
-            <td class="mono" style="white-space:nowrap;">${escapeHtml(ev.createdAt)}</td>
-            <td><span class="badge badge-${escapeHtml(ev.status)}">${escapeHtml(ev.status)}</span></td>
-            <td>${escapeHtml(ev.location)}</td>
-            <td>${escapeHtml(ev.remarks)}</td>
-          </tr>
+          (ev, idx) => `
+          <div class="timeline-card" style="${idx === 0 ? 'border-left: 3px solid var(--accent-orange);' : ''}">
+            <div style="display:flex;flex-direction:column;gap:4px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="badge badge-${escapeHtml(ev.status)}">${escapeHtml(ev.status)}</span>
+                <strong style="font-size:13.5px;color:var(--text-primary);">${escapeHtml(ev.location)}</strong>
+              </div>
+              <div style="font-size:13px;color:var(--text-secondary);">${escapeHtml(ev.remarks)}</div>
+            </div>
+            <div class="mono" style="font-size:12px;color:var(--text-muted);white-space:nowrap;">
+              ${escapeHtml(ev.createdAt)}
+            </div>
+          </div>
         `
         )
         .join('');
