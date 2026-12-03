@@ -2,6 +2,19 @@
   let currentUser = null;
   let allPincodes = [];
   let pendingCancelCallback = null;
+  let activeOtpCallback = null;
+  let activeNdrCallback = null;
+  let lastErrorCsv = '';
+
+  const SCAN_CHAIN = [
+    'BOOKED',
+    'PICKED_UP',
+    'ORIGIN_HUB',
+    'IN_TRANSIT',
+    'DEST_HUB',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+  ];
 
   if (window.ptkTheme) {
     window.ptkTheme.bindToggleButton(document.getElementById('theme-toggle-dashboard'));
@@ -53,7 +66,7 @@
     });
   }
 
-  // Modal setup
+  // Cancel Modal
   const cancelModal = document.getElementById('cancel-modal');
   const cancelModalDesc = document.getElementById('cancel-modal-desc');
   document.getElementById('cancel-modal-close').addEventListener('click', () => {
@@ -68,11 +81,72 @@
       await fn();
     }
   });
-
   function openCancelModal(awb, onConfirm) {
     cancelModalDesc.textContent = `Cancel shipment ${awb}? Because it is still in BOOKED status, the full freight charge will be credited back to the merchant wallet immediately.`;
     pendingCancelCallback = onConfirm;
     cancelModal.classList.remove('hidden');
+  }
+
+  // OTP Modal
+  const otpModal = document.getElementById('otp-modal');
+  const otpModalAwb = document.getElementById('otp-modal-awb');
+  const otpModalInput = document.getElementById('otp-modal-input');
+  const otpModalError = document.getElementById('otp-modal-error');
+  document.getElementById('otp-modal-close').addEventListener('click', () => {
+    otpModal.classList.add('hidden');
+    activeOtpCallback = null;
+  });
+  document.getElementById('otp-modal-submit').addEventListener('click', async () => {
+    if (!activeOtpCallback) return;
+    otpModalError.classList.add('hidden');
+    try {
+      await activeOtpCallback(otpModalInput.value.trim());
+      otpModal.classList.add('hidden');
+      activeOtpCallback = null;
+    } catch (err) {
+      otpModalError.textContent = err.message;
+      otpModalError.classList.remove('hidden');
+    }
+  });
+  function openOtpModal(awb, onSubmit) {
+    otpModalAwb.textContent = awb;
+    otpModalInput.value = '';
+    otpModalError.classList.add('hidden');
+    activeOtpCallback = onSubmit;
+    otpModal.classList.remove('hidden');
+    otpModalInput.focus();
+  }
+
+  // NDR Modal
+  const ndrModal = document.getElementById('ndr-modal');
+  const ndrModalAwb = document.getElementById('ndr-modal-awb');
+  const ndrModalAttempt = document.getElementById('ndr-modal-attempt');
+  const ndrReasonSelect = document.getElementById('ndr-reason-select');
+  const ndrRemarksInput = document.getElementById('ndr-remarks-input');
+  const ndrModalError = document.getElementById('ndr-modal-error');
+  document.getElementById('ndr-modal-close').addEventListener('click', () => {
+    ndrModal.classList.add('hidden');
+    activeNdrCallback = null;
+  });
+  document.getElementById('ndr-modal-submit').addEventListener('click', async () => {
+    if (!activeNdrCallback) return;
+    ndrModalError.classList.add('hidden');
+    try {
+      await activeNdrCallback(ndrReasonSelect.value, ndrRemarksInput.value.trim());
+      ndrModal.classList.add('hidden');
+      activeNdrCallback = null;
+    } catch (err) {
+      ndrModalError.textContent = err.message;
+      ndrModalError.classList.remove('hidden');
+    }
+  });
+  function openNdrModal(awb, currentAttempts, onSubmit) {
+    ndrModalAwb.textContent = awb;
+    ndrModalAttempt.textContent = `${currentAttempts + 1}/3`;
+    ndrRemarksInput.value = '';
+    ndrModalError.classList.add('hidden');
+    activeNdrCallback = onSubmit;
+    ndrModal.classList.remove('hidden');
   }
 
   async function apiJson(url, options = {}) {
@@ -160,13 +234,16 @@
     const row = document.getElementById('analytics-row');
     row.classList.remove('hidden');
 
-    // 1. Donut chart by status
     const STATUS_META = [
       { key: 'BOOKED', label: 'Booked', color: '#64748B' },
-      { key: 'PICKED_UP', label: 'Picked Up', color: '#3B82F6' },
+      { key: 'PICKED_UP', label: 'Picked Up', color: '#38BDF8' },
+      { key: 'ORIGIN_HUB', label: 'Origin Hub', color: '#6366F1' },
       { key: 'IN_TRANSIT', label: 'In Transit', color: '#2563EB' },
+      { key: 'DEST_HUB', label: 'Dest Hub', color: '#0EA5E9' },
       { key: 'OUT_FOR_DELIVERY', label: 'Out for Delivery', color: '#F59E0B' },
       { key: 'DELIVERED', label: 'Delivered', color: '#15803D' },
+      { key: 'RTO_INITIATED', label: 'RTO Initiated', color: '#EF4444' },
+      { key: 'RTO_DELIVERED', label: 'RTO Delivered', color: '#991B1B' },
       { key: 'CANCELLED', label: 'Cancelled', color: '#DC2626' },
     ];
 
@@ -237,7 +314,6 @@
       </div>
     `;
 
-    // 2. Zone Horizontal Bar Chart
     const ZONES = ['LOCAL', 'REGIONAL', 'METRO', 'REMOTE'];
     const zoneStats = ZONES.map((z) => {
       const matching = shipments.filter((s) => s.zone === z && s.status !== 'CANCELLED');
@@ -270,9 +346,34 @@
     });
   }
 
-  function renderStatusBadge(status) {
-    const pulsing = status === 'IN_TRANSIT' || status === 'OUT_FOR_DELIVERY' ? ' badge-pulse' : '';
-    return `<span class="badge badge-${escapeHtml(status)}${pulsing}">${escapeHtml(status)}</span>`;
+  function renderStatusCell(s, showOtpChip) {
+    const pulsing =
+      s.status === 'IN_TRANSIT' ||
+      s.status === 'OUT_FOR_DELIVERY' ||
+      s.status === 'ORIGIN_HUB' ||
+      s.status === 'DEST_HUB'
+        ? ' badge-pulse'
+        : '';
+
+    const parts = [
+      `<span class="badge badge-${escapeHtml(s.status)}${pulsing}">${escapeHtml(s.status)}</span>`,
+    ];
+    if (s.slaBreached) {
+      parts.push(
+        `<span class="badge badge-SLA" data-testid="sla-breached-badge-${escapeHtml(s.awbNumber)}">SLA Breached</span>`
+      );
+    }
+    if (s.ndrAttempts > 0) {
+      parts.push(
+        `<span class="badge badge-NDR" data-testid="ndr-pill-${escapeHtml(s.awbNumber)}">NDR (${s.ndrAttempts}/3)</span>`
+      );
+    }
+    if (showOtpChip && s.status === 'OUT_FOR_DELIVERY' && s.deliveryOtp) {
+      parts.push(
+        `<span class="otp-chip" data-testid="otp-chip-${escapeHtml(s.awbNumber)}">OTP: ${escapeHtml(s.deliveryOtp)}</span>`
+      );
+    }
+    return `<div style="display:flex;flex-wrap:wrap;gap:5px;align-items:center;">${parts.join('')}</div>`;
   }
 
   function renderAwbCell(awb) {
@@ -286,16 +387,26 @@
     `;
   }
 
+  function getNextScanStatus(status) {
+    const idx = SCAN_CHAIN.indexOf(status);
+    if (idx === -1 || idx >= SCAN_CHAIN.length - 1) return null;
+    return SCAN_CHAIN[idx + 1];
+  }
+
   async function initAdmin() {
     document.getElementById('admin-view').classList.remove('hidden');
 
     setupNav(
       [
         { id: 'shipments', label: 'Overview & Shipments', testId: 'tab-admin-shipments' },
+        { id: 'cod', label: 'COD Settlement', testId: 'tab-admin-cod' },
+        { id: 'claims', label: 'Claims Review', testId: 'tab-admin-claims' },
         { id: 'pincodes', label: 'Pincode Serviceability', testId: 'tab-admin-pincodes' },
       ],
       (tabId) => {
         document.getElementById('panel-admin-shipments').classList.toggle('hidden', tabId !== 'shipments');
+        document.getElementById('panel-admin-cod').classList.toggle('hidden', tabId !== 'cod');
+        document.getElementById('panel-admin-claims').classList.toggle('hidden', tabId !== 'claims');
         document.getElementById('panel-admin-pincodes').classList.toggle('hidden', tabId !== 'pincodes');
       }
     );
@@ -308,7 +419,7 @@
           value: String(s.activeShipments),
           numericValue: s.activeShipments,
           formatter: (v) => String(Math.round(v)),
-          sub: `${s.totalShipments} total orders`,
+          sub: `${s.totalShipments} total · ${s.ndrRtoCount} NDR/RTO · ${s.slaBreachedCount} SLA breached`,
           accent: '#2563EB',
           iconBg: 'var(--info-tint)',
           icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>',
@@ -319,19 +430,22 @@
           value: String(s.deliveredCount),
           numericValue: s.deliveredCount,
           formatter: (v) => String(Math.round(v)),
-          sub: 'Completed deliveries',
+          sub: `${s.serviceablePincodes}/${s.totalPincodes} pincodes active`,
           accent: '#15803D',
           iconBg: 'var(--success-tint)',
           icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
           testId: 'kpi-delivered-count',
         },
         {
-          label: 'Serviceable Pincodes',
-          value: `${s.serviceablePincodes} / ${s.totalPincodes}`,
-          sub: 'Active Indian zones',
+          label: 'Pending COD & Claims',
+          value: formatInr(s.pendingCodAmount),
+          numericValue: s.pendingCodAmount,
+          formatter: formatInr,
+          sub: `${s.pendingCodCount} unsettled COD · ${s.openClaimsCount} open claims`,
+          mono: true,
           accent: '#F59E0B',
           iconBg: 'var(--warn-tint)',
-          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',
           testId: 'kpi-serviceable-pincodes',
         },
         {
@@ -368,8 +482,15 @@
       }
 
       tbody.innerHTML = data.shipments
-        .map(
-          (s) => `
+        .map((s) => {
+          const nextScan = getNextScanStatus(s.status);
+          let scanBtnHtml = '';
+          if (nextScan && nextScan !== 'DELIVERED') {
+            scanBtnHtml = `<button type="button" class="btn btn-secondary btn-sm admin-scan-btn" data-awb="${escapeHtml(s.awbNumber)}" data-next="${escapeHtml(nextScan)}" data-testid="admin-scan-btn-${escapeHtml(s.awbNumber)}">Scan &rarr; ${escapeHtml(nextScan)}</button>`;
+          } else if (nextScan === 'DELIVERED') {
+            scanBtnHtml = `<button type="button" class="btn btn-primary btn-sm admin-otp-btn" data-awb="${escapeHtml(s.awbNumber)}" data-testid="admin-deliver-otp-btn-${escapeHtml(s.awbNumber)}">Deliver (OTP)</button>`;
+          }
+          return `
           <tr data-testid="shipment-row-${escapeHtml(s.awbNumber)}">
             <td>${renderAwbCell(s.awbNumber)}</td>
             <td><strong>${escapeHtml(s.merchantCompany || s.merchantName || '')}</strong></td>
@@ -379,8 +500,9 @@
             <td>${escapeHtml(s.paymentMode)}${s.paymentMode === 'COD' ? ` <span class="mono">(${formatInr(s.codAmount)})</span>` : ''}</td>
             <td class="num-col mono">${s.chargeableWeightKg.toFixed(2)} kg</td>
             <td class="num-col mono" style="font-weight:700;">${formatInr(s.totalCharge)}</td>
-            <td>${renderStatusBadge(s.status)}</td>
+            <td>${renderStatusCell(s, true)}</td>
             <td style="white-space:nowrap;">
+              ${scanBtnHtml}
               <a class="btn btn-secondary btn-sm" href="/api/shipments/${encodeURIComponent(s.awbNumber)}/label" target="_blank">Label</a>
               ${
                 s.status === 'BOOKED'
@@ -389,11 +511,43 @@
               }
             </td>
           </tr>
-        `
-        )
+        `;
+        })
         .join('');
 
       bindCopyButtons(tbody);
+
+      tbody.querySelectorAll('.admin-scan-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const awb = btn.getAttribute('data-awb');
+          const nextStatus = btn.getAttribute('data-next');
+          try {
+            await apiJson(`/api/shipments/${encodeURIComponent(awb)}/scan`, {
+              method: 'POST',
+              body: JSON.stringify({ nextStatus }),
+            });
+            showToast(`Scanned ${awb} → ${nextStatus}`);
+            await Promise.all([refreshAdminSummary(), loadAdminShipments(), loadAdminCod()]);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      });
+
+      tbody.querySelectorAll('.admin-otp-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const awb = btn.getAttribute('data-awb');
+          openOtpModal(awb, async (otp) => {
+            await apiJson(`/api/shipments/${encodeURIComponent(awb)}/scan`, {
+              method: 'POST',
+              body: JSON.stringify({ nextStatus: 'DELIVERED', otp }),
+            });
+            showToast(`Delivered ${awb} with OTP verification`);
+            await Promise.all([refreshAdminSummary(), loadAdminShipments(), loadAdminCod()]);
+          });
+        });
+      });
+
       tbody.querySelectorAll('.admin-cancel-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const awb = btn.getAttribute('data-awb');
@@ -406,6 +560,157 @@
               showToast(err.message, 'error');
             }
           });
+        });
+      });
+    }
+
+    async function loadAdminCod() {
+      const [pendingData, batchesData] = await Promise.all([
+        apiJson('/api/cod/pending'),
+        apiJson('/api/cod/batches'),
+      ]);
+
+      const merchantSelect = document.getElementById('cod-merchant-select');
+      const uniqueMerchants = new Map();
+      for (const p of pendingData.pendingShipments) {
+        if (!uniqueMerchants.has(p.merchantId)) {
+          uniqueMerchants.set(p.merchantId, p.merchantCompany);
+        }
+      }
+
+      if (uniqueMerchants.size === 0) {
+        merchantSelect.innerHTML = '<option value="">No pending COD merchants</option>';
+      } else {
+        merchantSelect.innerHTML = Array.from(uniqueMerchants.entries())
+          .map(([id, name]) => `<option value="${id}">${escapeHtml(name)}</option>`)
+          .join('');
+      }
+
+      const pendingTbody = document.getElementById('admin-cod-pending-tbody');
+      if (pendingData.pendingShipments.length === 0) {
+        pendingTbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">All delivered COD shipments are settled</td></tr>';
+      } else {
+        pendingTbody.innerHTML = pendingData.pendingShipments
+          .map(
+            (p) => `
+            <tr>
+              <td><input type="checkbox" class="cod-awb-checkbox" data-merchant-id="${p.merchantId}" value="${escapeHtml(p.awbNumber)}" checked data-testid="cod-select-${escapeHtml(p.awbNumber)}" /></td>
+              <td class="mono" style="font-weight:700;">${escapeHtml(p.awbNumber)}</td>
+              <td>${escapeHtml(p.merchantCompany)}</td>
+              <td>${escapeHtml(p.destCity)} (${escapeHtml(p.destPincode)})</td>
+              <td>${escapeHtml(p.receiverName)}</td>
+              <td class="num-col mono" style="font-weight:700;">${formatInr(p.codAmount)}</td>
+              <td class="mono">${escapeHtml(p.deliveredAt)}</td>
+            </tr>
+          `
+          )
+          .join('');
+      }
+
+      const batchesTbody = document.getElementById('admin-cod-batches-tbody');
+      if (batchesData.batches.length === 0) {
+        batchesTbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No COD remittance batches settled yet</td></tr>';
+      } else {
+        batchesTbody.innerHTML = batchesData.batches
+          .map(
+            (b) => `
+            <tr data-testid="cod-batch-row-${escapeHtml(b.batchCode)}">
+              <td class="mono" style="font-weight:700;">${escapeHtml(b.batchCode)}</td>
+              <td>${escapeHtml(b.merchantCompany)}</td>
+              <td class="num-col mono">${b.totalShipments}</td>
+              <td class="num-col mono" style="color:var(--success-green);font-weight:700;">${formatInr(b.totalCodAmount)}</td>
+              <td>${escapeHtml(b.approvedByName || '')}</td>
+              <td class="mono">${escapeHtml(b.settledAt || b.createdAt)}</td>
+              <td><span class="badge badge-DELIVERED">${escapeHtml(b.status)}</span></td>
+            </tr>
+          `
+          )
+          .join('');
+      }
+    }
+
+    document.getElementById('cod-settle-btn').addEventListener('click', async () => {
+      const merchantId = Number(document.getElementById('cod-merchant-select').value);
+      if (!merchantId) {
+        showToast('No pending COD shipments selected for settlement', 'error');
+        return;
+      }
+
+      const checked = Array.from(document.querySelectorAll('.cod-awb-checkbox:checked'))
+        .filter((el) => Number(el.getAttribute('data-merchant-id')) === merchantId)
+        .map((el) => el.value);
+
+      if (checked.length === 0) {
+        showToast('Select at least one COD AWB for the chosen merchant', 'error');
+        return;
+      }
+
+      try {
+        const res = await apiJson('/api/cod/settle', {
+          method: 'POST',
+          body: JSON.stringify({ merchantId, awbNumbers: checked }),
+        });
+        showToast(`Settled ${res.batch.batchCode} (${formatInr(res.batch.totalCodAmount)}) to merchant wallet`);
+        await Promise.all([refreshAdminSummary(), loadAdminCod(), loadAdminShipments()]);
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    async function loadAdminClaims() {
+      const data = await apiJson('/api/claims');
+      const tbody = document.getElementById('admin-claims-tbody');
+      if (data.claims.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--text-muted);padding:20px;">No claims submitted yet</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.claims
+        .map(
+          (c) => `
+          <tr data-testid="claim-row-${escapeHtml(c.claimCode)}">
+            <td class="mono" style="font-weight:700;">${escapeHtml(c.claimCode)}</td>
+            <td class="mono">${escapeHtml(c.awbNumber)}</td>
+            <td>${escapeHtml(c.merchantCompany || '')}</td>
+            <td><span class="badge badge-zone">${escapeHtml(c.claimType)}</span></td>
+            <td class="num-col mono" style="font-weight:700;">${formatInr(c.claimAmount)}</td>
+            <td class="num-col mono">${formatInr(c.declaredValue)}</td>
+            <td>${escapeHtml(c.reason)}</td>
+            <td><span class="badge badge-${escapeHtml(c.status)}">${escapeHtml(c.status)}</span></td>
+            <td>
+              ${
+                c.status === 'OPEN'
+                  ? `
+                  <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                    <input type="text" class="input" style="width:140px;padding:4px 8px;font-size:12px;" placeholder="Decision notes" id="claim-notes-${c.id}" data-testid="claim-notes-${c.id}" />
+                    <button type="button" class="btn btn-primary btn-sm claim-decision-btn" data-id="${c.id}" data-decision="APPROVED" data-testid="claim-approve-btn-${c.id}">Approve</button>
+                    <button type="button" class="btn btn-danger btn-sm claim-decision-btn" data-id="${c.id}" data-decision="REJECTED" data-testid="claim-reject-btn-${c.id}">Reject</button>
+                  </div>
+                `
+                  : `<span style="font-size:12px;color:var(--text-muted);">${escapeHtml(c.resolutionNotes || c.reviewedByName || '-')}</span>`
+              }
+            </td>
+          </tr>
+        `
+        )
+        .join('');
+
+      tbody.querySelectorAll('.claim-decision-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const id = btn.getAttribute('data-id');
+          const decision = btn.getAttribute('data-decision');
+          const notesEl = document.getElementById(`claim-notes-${id}`);
+          const resolutionNotes = notesEl ? notesEl.value.trim() : '';
+          try {
+            const res = await apiJson(`/api/claims/${id}/decision`, {
+              method: 'PATCH',
+              body: JSON.stringify({ decision, resolutionNotes }),
+            });
+            showToast(`Claim ${res.claim.claimCode} ${decision}`);
+            await Promise.all([refreshAdminSummary(), loadAdminClaims()]);
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
         });
       });
     }
@@ -508,7 +813,13 @@
 
     document.getElementById('admin-search-input').addEventListener('input', loadAdminShipments);
 
-    await Promise.all([refreshAdminSummary(), loadAdminShipments(), loadPincodes()]);
+    await Promise.all([
+      refreshAdminSummary(),
+      loadAdminShipments(),
+      loadAdminCod(),
+      loadAdminClaims(),
+      loadPincodes(),
+    ]);
   }
 
   async function initMerchant() {
@@ -518,11 +829,17 @@
       [
         { id: 'shipments', label: 'Shipments & Booking', testId: 'tab-merchant-shipments' },
         { id: 'rates', label: 'Rate Calculator', testId: 'tab-merchant-rates' },
+        { id: 'bulk', label: 'Bulk CSV', testId: 'tab-merchant-bulk' },
+        { id: 'cod', label: 'COD Remittances', testId: 'tab-merchant-cod' },
+        { id: 'claims', label: 'Claims Desk', testId: 'tab-merchant-claims' },
         { id: 'wallet', label: 'Wallet & Ledger', testId: 'tab-merchant-wallet' },
       ],
       (tabId) => {
         document.getElementById('panel-merchant-shipments').classList.toggle('hidden', tabId !== 'shipments');
         document.getElementById('panel-merchant-rates').classList.toggle('hidden', tabId !== 'rates');
+        document.getElementById('panel-merchant-bulk').classList.toggle('hidden', tabId !== 'bulk');
+        document.getElementById('panel-merchant-cod').classList.toggle('hidden', tabId !== 'cod');
+        document.getElementById('panel-merchant-claims').classList.toggle('hidden', tabId !== 'claims');
         document.getElementById('panel-merchant-wallet').classList.toggle('hidden', tabId !== 'wallet');
       }
     );
@@ -655,18 +972,18 @@
           value: String(s.activeShipments),
           numericValue: s.activeShipments,
           formatter: (v) => String(Math.round(v)),
-          sub: `${s.totalShipments} total booked`,
+          sub: `${s.totalShipments} total · ${s.slaBreachedCount} SLA breached`,
           accent: '#2563EB',
           iconBg: 'var(--info-tint)',
           icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>',
           testId: 'kpi-active-shipments',
         },
         {
-          label: 'Delivered Count',
+          label: 'Delivered & COD Due',
           value: String(s.deliveredCount),
           numericValue: s.deliveredCount,
           formatter: (v) => String(Math.round(v)),
-          sub: 'Completed orders',
+          sub: `COD Pending: ${formatInr(s.pendingCodAmount)} · ${s.openClaimsCount} open claims`,
           accent: '#F59E0B',
           iconBg: 'var(--warn-tint)',
           icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
@@ -687,9 +1004,33 @@
       ]);
     }
 
+    let merchantShipmentsCache = [];
+
     async function loadMerchantShipments() {
       const data = await apiJson('/api/shipments');
+      merchantShipmentsCache = data.shipments;
       renderAnalyticsCharts(data.shipments);
+
+      // Sync Claim AWB dropdown
+      const claimSelect = document.getElementById('claim-awb-select');
+      const declaredEl = document.getElementById('claim-declared-value');
+      if (data.shipments.length > 0) {
+        const prev = claimSelect.value;
+        claimSelect.innerHTML = data.shipments
+          .map(
+            (s) =>
+              `<option value="${escapeHtml(s.awbNumber)}" data-declared="${s.declaredValue}">${escapeHtml(s.awbNumber)} — ${escapeHtml(s.receiverName)} (${escapeHtml(s.status)})</option>`
+          )
+          .join('');
+        if (prev && data.shipments.some((s) => s.awbNumber === prev)) {
+          claimSelect.value = prev;
+        }
+        const selectedOpt = claimSelect.selectedOptions[0];
+        declaredEl.textContent = formatInr(selectedOpt ? Number(selectedOpt.getAttribute('data-declared')) : 0);
+      } else {
+        claimSelect.innerHTML = '<option value="">No shipments</option>';
+        declaredEl.textContent = '₹0.00';
+      }
 
       const tbody = document.getElementById('merchant-shipments-tbody');
       if (data.shipments.length === 0) {
@@ -708,7 +1049,7 @@
             <td>${escapeHtml(s.paymentMode)}${s.paymentMode === 'COD' ? ` <span class="mono">(${formatInr(s.codAmount)})</span>` : ''}</td>
             <td class="num-col mono">${s.chargeableWeightKg.toFixed(2)} kg</td>
             <td class="num-col mono" style="font-weight:700;">${formatInr(s.totalCharge)}</td>
-            <td>${renderStatusBadge(s.status)}</td>
+            <td>${renderStatusCell(s, true)}</td>
             <td style="white-space:nowrap;">
               <a class="btn btn-secondary btn-sm" href="/api/shipments/${encodeURIComponent(s.awbNumber)}/label" target="_blank" data-testid="label-btn-${escapeHtml(s.awbNumber)}">Label</a>
               ${
@@ -737,6 +1078,85 @@
           });
         });
       });
+    }
+
+    document.getElementById('claim-awb-select').addEventListener('change', (e) => {
+      const opt = e.target.selectedOptions[0];
+      document.getElementById('claim-declared-value').textContent = formatInr(
+        opt ? Number(opt.getAttribute('data-declared')) : 0
+      );
+    });
+
+    async function loadMerchantCod() {
+      const [pendingData, batchesData] = await Promise.all([
+        apiJson('/api/cod/pending'),
+        apiJson('/api/cod/batches'),
+      ]);
+
+      const pendingTbody = document.getElementById('merchant-cod-pending-tbody');
+      if (pendingData.pendingShipments.length === 0) {
+        pendingTbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:20px;">No pending COD payouts</td></tr>';
+      } else {
+        pendingTbody.innerHTML = pendingData.pendingShipments
+          .map(
+            (p) => `
+            <tr>
+              <td class="mono" style="font-weight:700;">${escapeHtml(p.awbNumber)}</td>
+              <td>${escapeHtml(p.destCity)} (${escapeHtml(p.destPincode)})</td>
+              <td>${escapeHtml(p.receiverName)}</td>
+              <td class="num-col mono" style="font-weight:700;">${formatInr(p.codAmount)}</td>
+              <td class="mono">${escapeHtml(p.deliveredAt)}</td>
+            </tr>
+          `
+          )
+          .join('');
+      }
+
+      const batchesTbody = document.getElementById('merchant-cod-batches-tbody');
+      if (batchesData.batches.length === 0) {
+        batchesTbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:20px;">No settled COD batches yet</td></tr>';
+      } else {
+        batchesTbody.innerHTML = batchesData.batches
+          .map(
+            (b) => `
+            <tr data-testid="cod-batch-row-${escapeHtml(b.batchCode)}">
+              <td class="mono" style="font-weight:700;">${escapeHtml(b.batchCode)}</td>
+              <td class="num-col mono">${b.totalShipments}</td>
+              <td class="num-col mono" style="color:var(--success-green);font-weight:700;">${formatInr(b.totalCodAmount)}</td>
+              <td>${escapeHtml(b.approvedByName || '')}</td>
+              <td class="mono">${escapeHtml(b.settledAt || b.createdAt)}</td>
+              <td><span class="badge badge-DELIVERED">${escapeHtml(b.status)}</span></td>
+            </tr>
+          `
+          )
+          .join('');
+      }
+    }
+
+    async function loadMerchantClaims() {
+      const data = await apiJson('/api/claims');
+      const tbody = document.getElementById('merchant-claims-tbody');
+      if (data.claims.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-muted);padding:20px;">No claims submitted yet</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = data.claims
+        .map(
+          (c) => `
+          <tr data-testid="claim-row-${escapeHtml(c.claimCode)}">
+            <td class="mono" style="font-weight:700;">${escapeHtml(c.claimCode)}</td>
+            <td class="mono">${escapeHtml(c.awbNumber)}</td>
+            <td><span class="badge badge-zone">${escapeHtml(c.claimType)}</span></td>
+            <td class="num-col mono" style="font-weight:700;">${formatInr(c.claimAmount)}</td>
+            <td class="num-col mono">${formatInr(c.declaredValue)}</td>
+            <td>${escapeHtml(c.reason)}</td>
+            <td><span class="badge badge-${escapeHtml(c.status)}">${escapeHtml(c.status)}</span></td>
+            <td>${escapeHtml(c.resolutionNotes || '-')}</td>
+          </tr>
+        `
+        )
+        .join('');
     }
 
     async function loadWalletLedger() {
@@ -856,6 +1276,105 @@
       }
     });
 
+    // Bulk CSV handler
+    document.getElementById('bulk-csv-upload-btn').addEventListener('click', async () => {
+      const fileInput = document.getElementById('bulk-csv-input');
+      const errEl = document.getElementById('bulk-error');
+      const resultBox = document.getElementById('bulk-result-box');
+      errEl.classList.add('hidden');
+      resultBox.classList.add('hidden');
+
+      const file = fileInput.files?.[0];
+      if (!file) {
+        errEl.textContent = 'Please select a CSV file to upload';
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      try {
+        const csvContent = await file.text();
+        const res = await apiJson('/api/shipments/bulk-csv', {
+          method: 'POST',
+          body: JSON.stringify({ csvContent }),
+        });
+
+        document.getElementById('bulk-total-count').textContent = String(res.totalRows);
+        document.getElementById('bulk-booked-count').textContent = String(res.bookedCount);
+        document.getElementById('bulk-failed-count').textContent = String(res.failedCount);
+
+        document.getElementById('bulk-booked-awbs').innerHTML =
+          res.bookedAwbs.length > 0
+            ? `<div class="alert alert-success">Booked AWBs: ${res.bookedAwbs
+                .map((a) => `<strong class="mono">${escapeHtml(a)}</strong>`)
+                .join(', ')}</div>`
+            : '';
+
+        lastErrorCsv = res.errorCsv || '';
+        const errorsWrap = document.getElementById('bulk-errors-wrap');
+        if (res.errors.length > 0) {
+          errorsWrap.classList.remove('hidden');
+          document.getElementById('bulk-errors-tbody').innerHTML = res.errors
+            .map(
+              (e) => `
+              <tr>
+                <td class="mono">${e.rowNumber}</td>
+                <td class="mono">${escapeHtml(e.destPincode || '-')}</td>
+                <td>${escapeHtml(e.receiverName || '-')}</td>
+                <td style="color:var(--danger-red);">${escapeHtml(e.errorReason)}</td>
+              </tr>
+            `
+            )
+            .join('');
+        } else {
+          errorsWrap.classList.add('hidden');
+        }
+
+        resultBox.classList.remove('hidden');
+        showToast(`Bulk CSV processed: ${res.bookedCount} booked, ${res.failedCount} failed`);
+        await Promise.all([refreshMerchantSummary(), loadMerchantShipments(), loadWalletLedger()]);
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    });
+
+    document.getElementById('bulk-download-errors-btn').addEventListener('click', () => {
+      if (!lastErrorCsv) return;
+      const blob = new Blob([lastErrorCsv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'parceltrack-bulk-errors.csv';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    });
+
+    // Claims submit
+    document.getElementById('claim-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('claim-error');
+      errEl.classList.add('hidden');
+      try {
+        const res = await apiJson('/api/claims', {
+          method: 'POST',
+          body: JSON.stringify({
+            awbNumber: document.getElementById('claim-awb-select').value,
+            claimType: document.getElementById('claim-type-select').value,
+            claimAmount: Number(document.getElementById('claim-amount-input').value),
+            reason: document.getElementById('claim-reason-input').value.trim(),
+          }),
+        });
+        showToast(`Submitted claim ${res.claim.claimCode}`);
+        document.getElementById('claim-reason-input').value = '';
+        await Promise.all([refreshMerchantSummary(), loadMerchantClaims()]);
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    });
+
     document.getElementById('wallet-recharge-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const alertEl = document.getElementById('wallet-alert');
@@ -882,6 +1401,8 @@
     await Promise.all([
       refreshMerchantSummary(),
       loadMerchantShipments(),
+      loadMerchantCod(),
+      loadMerchantClaims(),
       loadWalletLedger(),
       updateLiveReceipt(false),
     ]);
@@ -889,65 +1410,196 @@
 
   async function initRider() {
     document.getElementById('rider-view').classList.remove('hidden');
-    setupNav([{ id: 'hub', label: 'Hub Overview', testId: 'tab-rider-overview' }], () => {});
+    setupNav([{ id: 'hub', label: 'Delivery & Scan Console', testId: 'tab-rider-overview' }], () => {});
 
-    const s = await apiJson('/api/dashboard/summary');
-    document.getElementById('rider-hub-title').textContent = `Field Rider Overview — ${s.hubName}`;
-    renderKpis([
-      {
-        label: 'Assigned Hub',
-        value: s.hubName,
-        sub: s.city,
-        accent: '#EA580C',
-        iconBg: 'var(--accent-orange-tint)',
-        icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
-        testId: 'kpi-rider-hub',
-      },
-      {
-        label: 'Active Assigned',
-        value: String(s.assignedActive),
-        numericValue: s.assignedActive,
-        formatter: (v) => String(Math.round(v)),
-        sub: 'Awaiting Phase 2 scan',
-        accent: '#F59E0B',
-        iconBg: 'var(--warn-tint)',
-        icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
-        testId: 'kpi-rider-active',
-      },
-      {
-        label: 'Delivered Count',
-        value: String(s.deliveredCount),
-        numericValue: s.deliveredCount,
-        formatter: (v) => String(Math.round(v)),
-        sub: 'Completed deliveries',
-        accent: '#15803D',
-        iconBg: 'var(--success-tint)',
-        icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
-        testId: 'kpi-rider-delivered',
-      },
-    ]);
+    async function refreshRiderData() {
+      const [s, listData] = await Promise.all([
+        apiJson('/api/dashboard/summary'),
+        apiJson('/api/rider/shipments'),
+      ]);
 
-    const tbody = document.getElementById('rider-shipments-tbody');
-    if (s.assignedShipments.length === 0) {
-      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:24px;">No shipments assigned yet</td></tr>';
-      return;
+      document.getElementById('rider-hub-title').textContent = `Field Delivery & Hub Scan Console — ${s.hubName}`;
+      renderKpis([
+        {
+          label: 'Assigned Hub',
+          value: s.hubName,
+          sub: s.city,
+          accent: '#EA580C',
+          iconBg: 'var(--accent-orange-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>',
+          testId: 'kpi-rider-hub',
+        },
+        {
+          label: 'Active Consignments',
+          value: String(s.assignedActive),
+          numericValue: s.assignedActive,
+          formatter: (v) => String(Math.round(v)),
+          sub: `${s.rtoCount || 0} RTO orders`,
+          accent: '#F59E0B',
+          iconBg: 'var(--warn-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+          testId: 'kpi-rider-active',
+        },
+        {
+          label: 'Delivered Count',
+          value: String(s.deliveredCount),
+          numericValue: s.deliveredCount,
+          formatter: (v) => String(Math.round(v)),
+          sub: 'OTP verified deliveries',
+          accent: '#15803D',
+          iconBg: 'var(--success-tint)',
+          icon: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>',
+          testId: 'kpi-rider-delivered',
+        },
+      ]);
+
+      const shipments = listData.shipments;
+      const cardsGrid = document.getElementById('rider-cards-grid');
+      const activeCards = shipments.filter(
+        (sh) => sh.status !== 'DELIVERED' && sh.status !== 'CANCELLED' && sh.status !== 'RTO_DELIVERED'
+      );
+
+      if (activeCards.length === 0) {
+        cardsGrid.innerHTML = '<div style="color:var(--text-muted);font-size:13px;">No active deliveries or pending hub scans.</div>';
+      } else {
+        cardsGrid.innerHTML = activeCards
+          .map((sh) => {
+            const nextStatus = getNextScanStatus(sh.status);
+            let actionButtons = '';
+            if (nextStatus && nextStatus !== 'DELIVERED') {
+              actionButtons = `<button type="button" class="btn btn-primary btn-sm rider-scan-btn" data-awb="${escapeHtml(sh.awbNumber)}" data-next="${escapeHtml(nextStatus)}" data-testid="rider-scan-btn-${escapeHtml(sh.awbNumber)}">Scan &rarr; ${escapeHtml(nextStatus)}</button>`;
+            } else if (sh.status === 'OUT_FOR_DELIVERY') {
+              actionButtons = `
+                <button type="button" class="btn btn-primary btn-sm rider-otp-btn" data-awb="${escapeHtml(sh.awbNumber)}" data-testid="rider-deliver-otp-btn-${escapeHtml(sh.awbNumber)}">Deliver with OTP</button>
+                <button type="button" class="btn btn-danger btn-sm rider-ndr-btn" data-awb="${escapeHtml(sh.awbNumber)}" data-attempts="${sh.ndrAttempts}" data-testid="rider-ndr-btn-${escapeHtml(sh.awbNumber)}">Mark NDR (${sh.ndrAttempts}/3)</button>
+              `;
+            } else if (sh.status === 'RTO_INITIATED') {
+              actionButtons = `<button type="button" class="btn btn-secondary btn-sm rider-rto-btn" data-awb="${escapeHtml(sh.awbNumber)}" data-testid="rider-rto-complete-btn-${escapeHtml(sh.awbNumber)}">Complete RTO</button>`;
+            }
+
+            return `
+              <div class="rider-card" data-testid="rider-card-${escapeHtml(sh.awbNumber)}">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                  ${renderAwbCell(sh.awbNumber)}
+                  ${renderStatusCell(sh, false)}
+                </div>
+                <div style="font-size:13px;">
+                  <strong>${escapeHtml(sh.receiverName)}</strong> · <span class="mono">${escapeHtml(sh.receiverPhone)}</span>
+                  <div style="color:var(--text-muted);font-size:12px;margin-top:2px;">${escapeHtml(sh.receiverAddress)}</div>
+                </div>
+                <div style="display:flex;justify-content:space-between;font-size:12px;color:var(--text-muted);border-top:1px solid var(--border-subtle);padding-top:8px;">
+                  <span>${escapeHtml(sh.originCity)} &rarr; ${escapeHtml(sh.destCity)} (${escapeHtml(sh.destPincode)})</span>
+                  <span class="mono" style="font-weight:700;color:var(--text-primary);">${
+                    sh.paymentMode === 'COD' ? `COD ${formatInr(sh.codAmount)}` : 'PREPAID'
+                  }</span>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  ${actionButtons}
+                </div>
+              </div>
+            `;
+          })
+          .join('');
+      }
+
+      const tbody = document.getElementById('rider-shipments-tbody');
+      if (shipments.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">No shipments assigned yet</td></tr>';
+      } else {
+        tbody.innerHTML = shipments
+          .map((sh) => {
+            const nextStatus = getNextScanStatus(sh.status);
+            let rowAction = '';
+            if (nextStatus && nextStatus !== 'DELIVERED') {
+              rowAction = `<button type="button" class="btn btn-secondary btn-sm rider-scan-btn" data-awb="${escapeHtml(sh.awbNumber)}" data-next="${escapeHtml(nextStatus)}">Scan &rarr; ${escapeHtml(nextStatus)}</button>`;
+            } else if (sh.status === 'OUT_FOR_DELIVERY') {
+              rowAction = `<button type="button" class="btn btn-primary btn-sm rider-otp-btn" data-awb="${escapeHtml(sh.awbNumber)}">OTP Deliver</button>`;
+            } else if (sh.status === 'RTO_INITIATED') {
+              rowAction = `<button type="button" class="btn btn-secondary btn-sm rider-rto-btn" data-awb="${escapeHtml(sh.awbNumber)}">Complete RTO</button>`;
+            }
+            return `
+              <tr>
+                <td>${renderAwbCell(sh.awbNumber)}</td>
+                <td><strong>${escapeHtml(sh.receiverName)}</strong> · ${escapeHtml(sh.destCity)} <span class="mono">(${escapeHtml(sh.destPincode)})</span></td>
+                <td>${escapeHtml(sh.paymentMode)}</td>
+                <td class="num-col mono">${sh.paymentMode === 'COD' ? formatInr(sh.codAmount) : '-'}</td>
+                <td class="mono">${sh.ndrAttempts}/3</td>
+                <td>${renderStatusCell(sh, false)}</td>
+                <td style="white-space:nowrap;">${rowAction}</td>
+              </tr>
+            `;
+          })
+          .join('');
+      }
+
+      const root = document.getElementById('rider-view');
+      bindCopyButtons(root);
+
+      root.querySelectorAll('.rider-scan-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const awb = btn.getAttribute('data-awb');
+          const nextStatus = btn.getAttribute('data-next');
+          try {
+            await apiJson(`/api/shipments/${encodeURIComponent(awb)}/scan`, {
+              method: 'POST',
+              body: JSON.stringify({ nextStatus }),
+            });
+            showToast(`Scanned ${awb} → ${nextStatus}`);
+            await refreshRiderData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      });
+
+      root.querySelectorAll('.rider-otp-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const awb = btn.getAttribute('data-awb');
+          openOtpModal(awb, async (otp) => {
+            await apiJson(`/api/shipments/${encodeURIComponent(awb)}/scan`, {
+              method: 'POST',
+              body: JSON.stringify({ nextStatus: 'DELIVERED', otp }),
+            });
+            showToast(`Delivered ${awb} with OTP verification`);
+            await refreshRiderData();
+          });
+        });
+      });
+
+      root.querySelectorAll('.rider-ndr-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const awb = btn.getAttribute('data-awb');
+          const attempts = Number(btn.getAttribute('data-attempts') || 0);
+          openNdrModal(awb, attempts, async (reason, remarks) => {
+            const res = await apiJson(`/api/shipments/${encodeURIComponent(awb)}/ndr`, {
+              method: 'POST',
+              body: JSON.stringify({ reason, remarks }),
+            });
+            if (res.rtoTriggered) {
+              showToast(`3rd NDR recorded for ${awb}. Auto-RTO initiated (₹${res.rtoCharge.toFixed(2)} debited).`);
+            } else {
+              showToast(`NDR Attempt ${res.shipment.ndrAttempts}/3 recorded for ${awb}`);
+            }
+            await refreshRiderData();
+          });
+        });
+      });
+
+      root.querySelectorAll('.rider-rto-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const awb = btn.getAttribute('data-awb');
+          try {
+            await apiJson(`/api/shipments/${encodeURIComponent(awb)}/rto-complete`, { method: 'POST' });
+            showToast(`Completed RTO return for ${awb}`);
+            await refreshRiderData();
+          } catch (err) {
+            showToast(err.message, 'error');
+          }
+        });
+      });
     }
 
-    tbody.innerHTML = s.assignedShipments
-      .map(
-        (sh) => `
-        <tr>
-          <td>${renderAwbCell(sh.awbNumber)}</td>
-          <td>${escapeHtml(sh.destCity)} <span class="mono">(${escapeHtml(sh.destPincode)})</span></td>
-          <td>${escapeHtml(sh.paymentMode)}</td>
-          <td class="num-col mono">${sh.paymentMode === 'COD' ? formatInr(sh.codAmount) : '-'}</td>
-          <td class="mono">${escapeHtml(sh.promisedDate)}</td>
-          <td>${renderStatusBadge(sh.status)}</td>
-        </tr>
-      `
-      )
-      .join('');
-    bindCopyButtons(tbody);
+    await refreshRiderData();
   }
 
   async function bootstrap() {

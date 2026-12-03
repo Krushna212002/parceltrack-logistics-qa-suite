@@ -1,0 +1,7 @@
+origin_pincode,dest_pincode,receiver_name,receiver_phone,receiver_address,payment_mode,cod_amount,declared_value,actual_weight_kg,length_cm,width_cm,height_cm
+411001,422001,Aarav Deshmukh,9822011122,12 College Road Nashik,PREPAID,0,2500,1.0,20,15,10
+411001,560001,Sneha Nair,9900112244,88 Indiranagar Bengaluru,COD,1800,1800,1.4,24,18,12
+411001,110001,Kabir Sharma,9811223355,C-42 Lajpat Nagar Delhi,PREPAID,0,4200,2.0,30,20,15
+411001,440001,Meera Joshi,9765432109,15 Sitabuldi Nagpur,COD,950,950,0.7,18,14,8
+411001,999999,Invalid Zone Receiver,9822099999,Remote Test Road,PREPAID,0,1000,1.0,15,15,10
+411001,400001,Negative Weight Test,9820088888,Marine Lines Mumbai,PREPAID,0,1200,-1.5,20,15,10

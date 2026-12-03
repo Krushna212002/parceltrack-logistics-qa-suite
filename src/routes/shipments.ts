@@ -1,23 +1,14 @@
-import crypto from 'crypto';
 import { Router } from 'express';
 import { DatabaseClient } from '../db/database';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
+import { PaymentMode, RateValidationError, round2 } from '../services/rateEngine';
 import {
-  computeRateBreakdown,
-  PaymentMode,
-  PincodeZoneRow,
-  RateValidationError,
-  round2,
-} from '../services/rateEngine';
-import { generateDeliveryOtp } from '../utils/crypto';
-
-class HttpError extends Error {
-  public readonly statusCode: number;
-  constructor(statusCode: number, message: string) {
-    super(message);
-    this.statusCode = statusCode;
-  }
-}
+  bookSingleShipment,
+  formatShipmentRow,
+  HttpError,
+  SHIPMENT_SELECT,
+  syncSlaBreaches,
+} from '../services/shipmentService';
 
 function escapeHtml(value: string): string {
   return value
@@ -32,92 +23,212 @@ function paramStr(val: string | string[] | undefined): string {
   return (Array.isArray(val) ? val[0] : val || '').trim();
 }
 
-function toPincodeZone(row: Record<string, unknown> | undefined): PincodeZoneRow | undefined {
-  if (!row) return undefined;
-  return {
-    pincode: String(row.pincode),
-    city: String(row.city),
-    state: String(row.state),
-    zone: String(row.zone) as PincodeZoneRow['zone'],
-    serviceable: Number(row.serviceable),
-    cod_allowed: Number(row.cod_allowed),
-    sla_days: Number(row.sla_days),
-  };
+function csvEscape(value: string | number | null | undefined): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
 }
 
-function formatShipmentRow(row: Record<string, unknown>) {
-  return {
-    id: Number(row.id),
-    awbNumber: String(row.awb_number),
-    merchantId: Number(row.merchant_id),
-    merchantName: row.merchant_name ? String(row.merchant_name) : undefined,
-    merchantCompany: row.merchant_company ? String(row.merchant_company) : undefined,
-    merchantCity: row.merchant_city ? String(row.merchant_city) : undefined,
-    riderId: row.rider_id !== null && row.rider_id !== undefined ? Number(row.rider_id) : null,
-    originPincode: String(row.origin_pincode),
-    originCity: row.origin_city ? String(row.origin_city) : undefined,
-    destPincode: String(row.dest_pincode),
-    destCity: row.dest_city ? String(row.dest_city) : undefined,
-    zone: String(row.zone),
-    receiverName: String(row.receiver_name),
-    receiverPhone: String(row.receiver_phone),
-    receiverAddress: String(row.receiver_address),
-    paymentMode: String(row.payment_mode),
-    codAmount: Number(row.cod_amount),
-    declaredValue: Number(row.declared_value),
-    actualWeightKg: Number(row.actual_weight_kg),
-    lengthCm: Number(row.length_cm),
-    widthCm: Number(row.width_cm),
-    heightCm: Number(row.height_cm),
-    volumetricWeightKg: Number(row.volumetric_weight_kg),
-    chargeableWeightKg: Number(row.chargeable_weight_kg),
-    baseFreight: Number(row.base_freight),
-    fuelSurcharge: Number(row.fuel_surcharge),
-    codFee: Number(row.cod_fee),
-    gstAmount: Number(row.gst_amount),
-    totalCharge: Number(row.total_charge),
-    status: String(row.status),
-    deliveryOtp: String(row.delivery_otp),
-    ndrAttempts: Number(row.ndr_attempts),
-    promisedDate: String(row.promised_date),
-    createdAt: String(row.created_at),
-    updatedAt: String(row.updated_at),
-  };
-}
+const REQUIRED_CSV_HEADERS = [
+  'origin_pincode',
+  'dest_pincode',
+  'receiver_name',
+  'receiver_phone',
+  'receiver_address',
+  'payment_mode',
+  'cod_amount',
+  'declared_value',
+  'actual_weight_kg',
+  'length_cm',
+  'width_cm',
+  'height_cm',
+];
 
-function generateUniqueAwb(db: DatabaseClient): string {
-  for (let i = 0; i < 15; i += 1) {
-    const suffix = String(crypto.randomInt(100000, 1000000));
-    const candidate = `PTK2026${suffix}`;
-    const existing = db.queryOne('SELECT id FROM shipments WHERE awb_number = ?', [candidate]);
-    if (!existing) {
-      return candidate;
+function parseCsvLine(line: string): string[] {
+  const cells: string[] = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (ch === '"') {
+      if (inQuotes && line[i + 1] === '"') {
+        current += '"';
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (ch === ',' && !inQuotes) {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
     }
   }
-  return `PTK2026${String(Date.now()).slice(-6)}`;
+  cells.push(current.trim());
+  return cells;
 }
 
-function computePromisedDate(slaDays: number): string {
-  const target = new Date(Date.now() + slaDays * 86400 * 1000);
-  return target.toISOString().slice(0, 10);
+function extractCsvText(reqBody: unknown): string {
+  if (typeof reqBody === 'string') return reqBody;
+  if (reqBody && typeof reqBody === 'object' && !Buffer.isBuffer(reqBody)) {
+    const obj = reqBody as Record<string, unknown>;
+    if (typeof obj.csvContent === 'string') return obj.csvContent;
+  }
+  if (Buffer.isBuffer(reqBody)) {
+    const raw = reqBody.toString('utf8');
+    // Extract file content inside multipart boundary if present
+    const headerEnd = raw.indexOf('\r\n\r\n');
+    if (headerEnd !== -1) {
+      const afterHeader = raw.slice(headerEnd + 4);
+      const nextBoundary = afterHeader.indexOf('\r\n--');
+      return (nextBoundary !== -1 ? afterHeader.slice(0, nextBoundary) : afterHeader).trim();
+    }
+    return raw;
+  }
+  return '';
 }
 
-const SHIPMENT_SELECT = `
-  SELECT
-    s.*,
-    u.name AS merchant_name,
-    u.company_name AS merchant_company,
-    u.city AS merchant_city,
-    op.city AS origin_city,
-    dp.city AS dest_city
-  FROM shipments s
-  INNER JOIN users u ON u.id = s.merchant_id
-  INNER JOIN pincode_zones op ON op.pincode = s.origin_pincode
-  INNER JOIN pincode_zones dp ON dp.pincode = s.dest_pincode
-`;
+const SCAN_CHAIN = [
+  'BOOKED',
+  'PICKED_UP',
+  'ORIGIN_HUB',
+  'IN_TRANSIT',
+  'DEST_HUB',
+  'OUT_FOR_DELIVERY',
+  'DELIVERED',
+] as const;
+
+const VALID_NDR_REASONS = new Set([
+  'CUSTOMER_UNAVAILABLE',
+  'WRONG_ADDRESS',
+  'REFUSED_DELIVERY',
+  'COD_NOT_READY',
+]);
 
 export function createShipmentsRouter(db: DatabaseClient): Router {
   const router = Router();
+
+  router.post('/shipments/bulk-csv', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.user!;
+    if (user.role !== 'MERCHANT') {
+      res.status(403).json({ error: 'Forbidden: only merchants can upload bulk shipment manifests' });
+      return;
+    }
+
+    const csvText = extractCsvText(req.body).replace(/^\uFEFF/, '').trim();
+    if (!csvText) {
+      res.status(400).json({ error: 'CSV content is empty' });
+      return;
+    }
+
+    const rawLines = csvText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0);
+
+    if (rawLines.length < 2) {
+      res.status(400).json({ error: 'CSV must contain a header row and at least one data row' });
+      return;
+    }
+
+    const headers = parseCsvLine(rawLines[0]).map((h) => h.toLowerCase());
+    const missingHeaders = REQUIRED_CSV_HEADERS.filter((reqH) => !headers.includes(reqH));
+    if (missingHeaders.length > 0) {
+      res.status(400).json({
+        error: `Malformed CSV headers. Missing: ${missingHeaders.join(', ')}`,
+      });
+      return;
+    }
+
+    const dataLines = rawLines.slice(1);
+    if (dataLines.length > 100) {
+      res.status(400).json({ error: 'Bulk CSV upload supports a maximum of 100 rows per batch' });
+      return;
+    }
+
+    const headerIdx = new Map<string, number>();
+    headers.forEach((h, idx) => headerIdx.set(h, idx));
+
+    const bookedAwbs: string[] = [];
+    const errors: Array<{
+      rowNumber: number;
+      destPincode: string;
+      receiverName: string;
+      errorReason: string;
+    }> = [];
+    const errorCsvRows: string[] = [];
+
+    dataLines.forEach((line, idx) => {
+      const rowNumber = idx + 2;
+      const cells = parseCsvLine(line);
+      if (cells.length !== headers.length) {
+        const msg = `Malformed CSV row (expected ${headers.length} columns, found ${cells.length})`;
+        errors.push({ rowNumber, destPincode: '', receiverName: '', errorReason: msg });
+        errorCsvRows.push([...cells, csvEscape(msg)].join(','));
+        return;
+      }
+
+      const getVal = (col: string) => cells[headerIdx.get(col)!] ?? '';
+      const originPincode = getVal('origin_pincode');
+      const destPincode = getVal('dest_pincode');
+      const receiverName = getVal('receiver_name');
+      const receiverPhone = getVal('receiver_phone');
+      const receiverAddress = getVal('receiver_address');
+      const paymentMode = getVal('payment_mode').toUpperCase() as PaymentMode;
+      const codAmount = paymentMode === 'COD' ? Number(getVal('cod_amount')) : Number(getVal('cod_amount') || 0);
+      const declaredValue = Number(getVal('declared_value'));
+      const actualWeightKg = Number(getVal('actual_weight_kg'));
+      const lengthCm = Number(getVal('length_cm'));
+      const widthCm = Number(getVal('width_cm'));
+      const heightCm = Number(getVal('height_cm'));
+
+      try {
+        const booked = bookSingleShipment(db, user.sub, {
+          originPincode,
+          destPincode,
+          receiverName,
+          receiverPhone,
+          receiverAddress,
+          paymentMode,
+          codAmount,
+          declaredValue,
+          actualWeightKg,
+          lengthCm,
+          widthCm,
+          heightCm,
+        });
+        bookedAwbs.push(booked.shipment.awbNumber);
+      } catch (err) {
+        const reason =
+          err instanceof RateValidationError || err instanceof HttpError
+            ? err.message
+            : 'Invalid row data';
+        errors.push({
+          rowNumber,
+          destPincode,
+          receiverName,
+          errorReason: reason,
+        });
+        errorCsvRows.push([...cells.map((c) => csvEscape(c)), csvEscape(reason)].join(','));
+      }
+    });
+
+    const errorCsv =
+      errors.length > 0
+        ? [`${headers.join(',')},error_reason`, ...errorCsvRows].join('\n')
+        : '';
+
+    res.json({
+      totalRows: dataLines.length,
+      bookedCount: bookedAwbs.length,
+      failedCount: errors.length,
+      bookedAwbs,
+      errors,
+      errorCsv,
+    });
+  });
 
   router.post('/shipments', requireAuth, (req: AuthenticatedRequest, res) => {
     try {
@@ -134,165 +245,30 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
         return;
       }
 
-      const originPincode =
-        typeof req.body?.originPincode === 'string' ? req.body.originPincode.trim() : '';
-      const destPincode =
-        typeof req.body?.destPincode === 'string' ? req.body.destPincode.trim() : '';
-      const receiverName =
-        typeof req.body?.receiverName === 'string' ? req.body.receiverName.trim() : '';
-      const receiverPhone =
-        typeof req.body?.receiverPhone === 'string' ? req.body.receiverPhone.trim() : '';
-      const receiverAddress =
-        typeof req.body?.receiverAddress === 'string' ? req.body.receiverAddress.trim() : '';
-
-      if (!originPincode || !destPincode || !receiverName || !receiverPhone || !receiverAddress) {
-        res.status(400).json({
-          error:
-            'Origin pincode, destination pincode, receiver name, receiver phone, and receiver address are required',
-        });
-        return;
-      }
-
-      if (!/^[6-9]\d{9}$/.test(receiverPhone.replace(/[\s+-]/g, '').slice(-10))) {
-        res.status(400).json({ error: 'Receiver phone must be a valid 10-digit Indian mobile number' });
-        return;
-      }
-
-      const originZone = toPincodeZone(
-        db.queryOne('SELECT * FROM pincode_zones WHERE pincode = ?', [originPincode])
-      );
-      const destZone = toPincodeZone(
-        db.queryOne('SELECT * FROM pincode_zones WHERE pincode = ?', [destPincode])
-      );
-
       const paymentMode = (
         typeof req.body?.paymentMode === 'string' ? req.body.paymentMode.trim().toUpperCase() : ''
       ) as PaymentMode;
 
       const codAmount =
         paymentMode === 'COD' ? Number(req.body?.codAmount) : Number(req.body?.codAmount ?? 0);
-      const declaredValue = Number(req.body?.declaredValue ?? (paymentMode === 'COD' ? codAmount : 1000));
-      if (!Number.isFinite(declaredValue) || declaredValue <= 0) {
-        res.status(400).json({ error: 'Declared value must be greater than 0' });
-        return;
-      }
-
-      const breakdown = computeRateBreakdown(
-        {
-          originPincode,
-          destPincode,
-          actualWeightKg: Number(req.body?.actualWeightKg),
-          lengthCm: Number(req.body?.lengthCm),
-          widthCm: Number(req.body?.widthCm),
-          heightCm: Number(req.body?.heightCm),
-          paymentMode,
-          codAmount,
-        },
-        originZone,
-        destZone
+      const declaredValue = Number(
+        req.body?.declaredValue ?? (paymentMode === 'COD' ? codAmount : 1000)
       );
 
-      const result = db.transaction(() => {
-        const merchant = db.queryOne<{
-          id: number;
-          name: string;
-          company_name: string;
-          role: string;
-          wallet_balance: number;
-        }>('SELECT id, name, company_name, role, wallet_balance FROM users WHERE id = ?', [
-          merchantId,
-        ]);
-
-        if (!merchant || merchant.role !== 'MERCHANT') {
-          throw new HttpError(400, 'Target merchant account not found');
-        }
-
-        const currentBalance = round2(Number(merchant.wallet_balance));
-        if (currentBalance < breakdown.totalCharge) {
-          throw new HttpError(
-            400,
-            `Insufficient wallet balance. Required ₹${breakdown.totalCharge.toFixed(2)}, Available ₹${currentBalance.toFixed(2)}`
-          );
-        }
-
-        const newBalance = round2(currentBalance - breakdown.totalCharge);
-        const awbNumber = generateUniqueAwb(db);
-        const deliveryOtp = generateDeliveryOtp();
-        const promisedDate = computePromisedDate(breakdown.slaDays);
-
-        db.run('UPDATE users SET wallet_balance = ? WHERE id = ?', [newBalance, merchantId]);
-
-        const insertRes = db.run(
-          `INSERT INTO shipments (
-            awb_number, merchant_id, rider_id, origin_pincode, dest_pincode, zone,
-            receiver_name, receiver_phone, receiver_address, payment_mode, cod_amount,
-            declared_value, actual_weight_kg, length_cm, width_cm, height_cm,
-            volumetric_weight_kg, chargeable_weight_kg, base_freight, fuel_surcharge,
-            cod_fee, gst_amount, total_charge, status, delivery_otp, ndr_attempts,
-            promised_date
-          ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'BOOKED', ?, 0, ?)`,
-          [
-            awbNumber,
-            merchantId,
-            originPincode,
-            destPincode,
-            breakdown.zone,
-            receiverName,
-            receiverPhone,
-            receiverAddress,
-            breakdown.paymentMode,
-            breakdown.codAmount,
-            round2(declaredValue),
-            breakdown.actualWeightKg,
-            Number(req.body.lengthCm),
-            Number(req.body.widthCm),
-            Number(req.body.heightCm),
-            breakdown.volumetricWeightKg,
-            breakdown.chargeableWeightKg,
-            breakdown.baseFreight,
-            breakdown.fuelSurcharge,
-            breakdown.codFee,
-            breakdown.gstAmount,
-            breakdown.totalCharge,
-            deliveryOtp,
-            promisedDate,
-          ]
-        );
-
-        const shipmentId = insertRes.lastInsertRowid;
-
-        db.run(
-          `INSERT INTO wallet_transactions (merchant_id, awb_number, tx_type, amount, balance_after, notes)
-           VALUES (?, ?, 'SHIPMENT_DEBIT', ?, ?, ?)`,
-          [
-            merchantId,
-            awbNumber,
-            -breakdown.totalCharge,
-            newBalance,
-            `Freight charge for ${awbNumber} (${breakdown.originCity} -> ${breakdown.destCity})`,
-          ]
-        );
-
-        const actorName = String(merchant.company_name || merchant.name);
-        db.run(
-          `INSERT INTO tracking_events (shipment_id, status, location, remarks, actor_name)
-           VALUES (?, 'BOOKED', ?, ?, ?)`,
-          [
-            shipmentId,
-            `${breakdown.originCity} Hub (${originPincode})`,
-            `Shipment booked (${breakdown.paymentMode}${
-              breakdown.paymentMode === 'COD' ? ` ₹${breakdown.codAmount.toFixed(2)}` : ''
-            })`,
-            actorName,
-          ]
-        );
-
-        const created = db.queryOne(`${SHIPMENT_SELECT} WHERE s.id = ?`, [shipmentId])!;
-        return {
-          shipment: formatShipmentRow(created),
-          rateBreakdown: breakdown,
-          walletBalance: newBalance,
-        };
+      const result = bookSingleShipment(db, merchantId, {
+        originPincode: typeof req.body?.originPincode === 'string' ? req.body.originPincode : '',
+        destPincode: typeof req.body?.destPincode === 'string' ? req.body.destPincode : '',
+        receiverName: typeof req.body?.receiverName === 'string' ? req.body.receiverName : '',
+        receiverPhone: typeof req.body?.receiverPhone === 'string' ? req.body.receiverPhone : '',
+        receiverAddress:
+          typeof req.body?.receiverAddress === 'string' ? req.body.receiverAddress : '',
+        paymentMode,
+        codAmount,
+        declaredValue,
+        actualWeightKg: Number(req.body?.actualWeightKg),
+        lengthCm: Number(req.body?.lengthCm),
+        widthCm: Number(req.body?.widthCm),
+        heightCm: Number(req.body?.heightCm),
       });
 
       res.status(201).json(result);
@@ -305,6 +281,32 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
     }
   });
 
+  router.get('/rider/shipments', requireAuth, (req: AuthenticatedRequest, res) => {
+    const user = req.user!;
+    if (user.role !== 'RIDER' && user.role !== 'ADMIN') {
+      res.status(403).json({ error: 'Forbidden: rider console access only' });
+      return;
+    }
+
+    syncSlaBreaches(db);
+    const rows =
+      user.role === 'ADMIN'
+        ? db.queryAll(`${SHIPMENT_SELECT} ORDER BY s.updated_at DESC, s.id DESC`)
+        : db.queryAll(
+            `${SHIPMENT_SELECT}
+             WHERE (s.rider_id = ? OR (s.rider_id IS NULL AND s.status NOT IN ('DELIVERED', 'CANCELLED', 'RTO_DELIVERED')))
+             ORDER BY s.updated_at DESC, s.id DESC`,
+            [user.sub]
+          );
+
+    res.json({
+      shipments: rows.map((r) => {
+        const isAssignedOrAdmin = user.role === 'ADMIN' || Number(r.rider_id) === user.sub;
+        return formatShipmentRow(r, isAssignedOrAdmin);
+      }),
+    });
+  });
+
   router.get('/shipments', requireAuth, (req: AuthenticatedRequest, res) => {
     const user = req.user!;
     if (user.role === 'RIDER') {
@@ -312,6 +314,7 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
       return;
     }
 
+    syncSlaBreaches(db);
     const conditions: string[] = [];
     const params: (string | number)[] = [];
 
@@ -332,10 +335,13 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
     }
 
     const whereSql = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-    const rows = db.queryAll(`${SHIPMENT_SELECT} ${whereSql} ORDER BY s.created_at DESC, s.id DESC`, params);
+    const rows = db.queryAll(
+      `${SHIPMENT_SELECT} ${whereSql} ORDER BY s.created_at DESC, s.id DESC`,
+      params
+    );
 
     res.json({
-      shipments: rows.map(formatShipmentRow),
+      shipments: rows.map((r) => formatShipmentRow(r, true)),
     });
   });
 
@@ -346,6 +352,7 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
       return;
     }
 
+    syncSlaBreaches(db);
     const awb = paramStr(req.params.awb).toUpperCase();
     const row = db.queryOne(`${SHIPMENT_SELECT} WHERE s.awb_number = ?`, [awb]);
     if (!row) {
@@ -376,7 +383,7 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
       }));
 
     res.json({
-      shipment: formatShipmentRow(row),
+      shipment: formatShipmentRow(row, true),
       events,
     });
   });
@@ -400,7 +407,7 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
       return;
     }
 
-    const s = formatShipmentRow(row);
+    const s = formatShipmentRow(row, true);
     const bars = Array.from(s.awbNumber)
       .map((ch, idx) => {
         const w = ((ch.charCodeAt(0) + idx) % 3) + 1;
@@ -550,13 +557,7 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
         db.run(
           `INSERT INTO wallet_transactions (merchant_id, awb_number, tx_type, amount, balance_after, notes)
            VALUES (?, ?, 'CANCEL_REFUND', ?, ?, ?)`,
-          [
-            merchantId,
-            awb,
-            refundAmount,
-            newBalance,
-            `Pre-pickup cancellation refund for ${awb}`,
-          ]
+          [merchantId, awb, refundAmount, newBalance, `Pre-pickup cancellation refund for ${awb}`]
         );
 
         db.run(
@@ -572,9 +573,318 @@ export function createShipmentsRouter(db: DatabaseClient): Router {
 
         const updated = db.queryOne(`${SHIPMENT_SELECT} WHERE s.id = ?`, [Number(shipment.id)])!;
         return {
-          shipment: formatShipmentRow(updated),
+          shipment: formatShipmentRow(updated, true),
           refundedAmount: refundAmount,
           walletBalance: newBalance,
+        };
+      });
+
+      res.json(result);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  // Strict 7-step hub scanning & OTP delivery
+  router.post('/shipments/:awb/scan', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const user = req.user!;
+      if (user.role !== 'ADMIN' && user.role !== 'RIDER') {
+        res.status(403).json({ error: 'Forbidden: only Admin or Field Rider can scan shipments' });
+        return;
+      }
+
+      const awb = paramStr(req.params.awb).toUpperCase();
+      const requestedStatus =
+        typeof req.body?.nextStatus === 'string'
+          ? req.body.nextStatus.trim().toUpperCase()
+          : typeof req.body?.status === 'string'
+            ? req.body.status.trim().toUpperCase()
+            : '';
+
+      const result = db.transaction(() => {
+        const shipment = db.queryOne(`${SHIPMENT_SELECT} WHERE s.awb_number = ?`, [awb]);
+        if (!shipment) {
+          throw new HttpError(404, `Shipment ${awb} not found`);
+        }
+
+        const currentStatus = String(shipment.status);
+        const currentIdx = SCAN_CHAIN.indexOf(currentStatus as (typeof SCAN_CHAIN)[number]);
+        if (currentIdx === -1 || currentIdx >= SCAN_CHAIN.length - 1) {
+          throw new HttpError(
+            409,
+            `Cannot scan shipment ${awb} from terminal/non-forward status ${currentStatus}`
+          );
+        }
+
+        const expectedNext = SCAN_CHAIN[currentIdx + 1];
+        if (requestedStatus && requestedStatus !== expectedNext) {
+          throw new HttpError(
+            409,
+            `Invalid status transition ${currentStatus} -> ${requestedStatus}. Next valid step is ${expectedNext}.`
+          );
+        }
+
+        if (expectedNext === 'DELIVERED') {
+          const providedOtp =
+            typeof req.body?.otp === 'string'
+              ? req.body.otp.trim()
+              : req.body?.otp !== undefined
+                ? String(req.body.otp).trim()
+                : '';
+          if (!providedOtp || providedOtp !== String(shipment.delivery_otp)) {
+            throw new HttpError(400, 'Invalid delivery OTP');
+          }
+        }
+
+        const nextRiderId =
+          user.role === 'RIDER'
+            ? user.sub
+            : req.body?.riderId
+              ? Number(req.body.riderId)
+              : shipment.rider_id !== null && shipment.rider_id !== undefined
+                ? Number(shipment.rider_id)
+                : null;
+
+        db.run(
+          `UPDATE shipments
+           SET status = ?, rider_id = ?, updated_at = datetime('now')
+           WHERE id = ?`,
+          [expectedNext, nextRiderId, Number(shipment.id)]
+        );
+
+        const defaultLoc =
+          expectedNext === 'PICKED_UP' || expectedNext === 'ORIGIN_HUB'
+            ? `${String(shipment.origin_city)} Hub (${String(shipment.origin_pincode)})`
+            : expectedNext === 'IN_TRANSIT'
+              ? `${user.hubName || user.city} Linehaul`
+              : `${String(shipment.dest_city)} Hub (${String(shipment.dest_pincode)})`;
+
+        const location =
+          typeof req.body?.location === 'string' && req.body.location.trim()
+            ? req.body.location.trim()
+            : defaultLoc;
+
+        const defaultRemarks =
+          expectedNext === 'DELIVERED'
+            ? 'Delivered to consignee with 4-digit OTP verification'
+            : `Scanned at ${expectedNext} stage`;
+
+        const remarks =
+          typeof req.body?.remarks === 'string' && req.body.remarks.trim()
+            ? req.body.remarks.trim()
+            : defaultRemarks;
+
+        db.run(
+          `INSERT INTO tracking_events (shipment_id, status, location, remarks, actor_name)
+           VALUES (?, ?, ?, ?, ?)`,
+          [Number(shipment.id), expectedNext, location, remarks, user.name]
+        );
+
+        const updated = db.queryOne(`${SHIPMENT_SELECT} WHERE s.id = ?`, [Number(shipment.id)])!;
+        return {
+          shipment: formatShipmentRow(updated, true),
+        };
+      });
+
+      res.json(result);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  // NDR & 3-Attempt Auto-RTO
+  router.post('/shipments/:awb/ndr', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const user = req.user!;
+      if (user.role !== 'ADMIN' && user.role !== 'RIDER') {
+        res.status(403).json({ error: 'Forbidden: only Rider or Admin can record NDR attempts' });
+        return;
+      }
+
+      const awb = paramStr(req.params.awb).toUpperCase();
+      const reason =
+        typeof req.body?.reason === 'string' ? req.body.reason.trim().toUpperCase() : '';
+      if (!VALID_NDR_REASONS.has(reason)) {
+        res.status(400).json({
+          error:
+            'Valid NDR reason is required: CUSTOMER_UNAVAILABLE, WRONG_ADDRESS, REFUSED_DELIVERY, or COD_NOT_READY',
+        });
+        return;
+      }
+
+      const result = db.transaction(() => {
+        const shipment = db.queryOne(`${SHIPMENT_SELECT} WHERE s.awb_number = ?`, [awb]);
+        if (!shipment) {
+          throw new HttpError(404, `Shipment ${awb} not found`);
+        }
+
+        if (String(shipment.status) !== 'OUT_FOR_DELIVERY') {
+          throw new HttpError(
+            409,
+            `NDR can only be marked when shipment is OUT_FOR_DELIVERY (current: ${String(shipment.status)})`
+          );
+        }
+
+        const nextAttempts = Number(shipment.ndr_attempts) + 1;
+        const location =
+          typeof req.body?.location === 'string' && req.body.location.trim()
+            ? req.body.location.trim()
+            : `${String(shipment.dest_city)} (${String(shipment.dest_pincode)})`;
+        const extraNotes =
+          typeof req.body?.remarks === 'string' && req.body.remarks.trim()
+            ? ` — ${req.body.remarks.trim()}`
+            : '';
+
+        const riderId =
+          user.role === 'RIDER'
+            ? user.sub
+            : shipment.rider_id !== null && shipment.rider_id !== undefined
+              ? Number(shipment.rider_id)
+              : null;
+
+        if (nextAttempts < 3) {
+          db.run(
+            `UPDATE shipments
+             SET ndr_attempts = ?, ndr_reason = ?, rider_id = ?, updated_at = datetime('now')
+             WHERE id = ?`,
+            [nextAttempts, reason, riderId, Number(shipment.id)]
+          );
+
+          db.run(
+            `INSERT INTO tracking_events (shipment_id, status, location, remarks, actor_name)
+             VALUES (?, 'NDR', ?, ?, ?)`,
+            [
+              Number(shipment.id),
+              location,
+              `NDR Attempt ${nextAttempts}/3: ${reason}${extraNotes}`,
+              user.name,
+            ]
+          );
+
+          const updated = db.queryOne(`${SHIPMENT_SELECT} WHERE s.id = ?`, [Number(shipment.id)])!;
+          return {
+            shipment: formatShipmentRow(updated, true),
+            rtoTriggered: false,
+            rtoCharge: 0,
+          };
+        }
+
+        // Attempt 3 -> Auto-RTO + debit 50% of base_freight from merchant wallet
+        const rtoCharge = round2(Number(shipment.base_freight) * 0.5);
+        const merchantId = Number(shipment.merchant_id);
+        const merchant = db.queryOne<{ wallet_balance: number }>(
+          'SELECT wallet_balance FROM users WHERE id = ?',
+          [merchantId]
+        );
+        if (!merchant) {
+          throw new HttpError(500, 'Merchant account missing');
+        }
+
+        const newBalance = round2(Number(merchant.wallet_balance) - rtoCharge);
+        db.run('UPDATE users SET wallet_balance = ? WHERE id = ?', [newBalance, merchantId]);
+
+        db.run(
+          `UPDATE shipments
+           SET status = 'RTO_INITIATED', ndr_attempts = ?, ndr_reason = ?, rto_charge = ?, rider_id = ?, updated_at = datetime('now')
+           WHERE id = ?`,
+          [nextAttempts, reason, rtoCharge, riderId, Number(shipment.id)]
+        );
+
+        db.run(
+          `INSERT INTO wallet_transactions (merchant_id, awb_number, tx_type, amount, balance_after, notes)
+           VALUES (?, ?, 'RTO_DEBIT', ?, ?, ?)`,
+          [
+            merchantId,
+            awb,
+            -rtoCharge,
+            newBalance,
+            `Auto-RTO charge (50% base freight) after 3 NDR attempts for ${awb}`,
+          ]
+        );
+
+        db.run(
+          `INSERT INTO tracking_events (shipment_id, status, location, remarks, actor_name)
+           VALUES (?, 'RTO_INITIATED', ?, ?, ?)`,
+          [
+            Number(shipment.id),
+            location,
+            `NDR Attempt 3/3 (${reason})${extraNotes}. Auto-RTO initiated; RTO fee ₹${rtoCharge.toFixed(2)} debited.`,
+            user.name,
+          ]
+        );
+
+        const updated = db.queryOne(`${SHIPMENT_SELECT} WHERE s.id = ?`, [Number(shipment.id)])!;
+        return {
+          shipment: formatShipmentRow(updated, true),
+          rtoTriggered: true,
+          rtoCharge,
+          walletBalance: newBalance,
+        };
+      });
+
+      res.json(result);
+    } catch (err) {
+      if (err instanceof HttpError) {
+        res.status(err.statusCode).json({ error: err.message });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  router.post('/shipments/:awb/rto-complete', requireAuth, (req: AuthenticatedRequest, res) => {
+    try {
+      const user = req.user!;
+      if (user.role !== 'ADMIN' && user.role !== 'RIDER') {
+        res.status(403).json({ error: 'Forbidden: only Rider or Admin can complete RTO' });
+        return;
+      }
+
+      const awb = paramStr(req.params.awb).toUpperCase();
+
+      const result = db.transaction(() => {
+        const shipment = db.queryOne(`${SHIPMENT_SELECT} WHERE s.awb_number = ?`, [awb]);
+        if (!shipment) {
+          throw new HttpError(404, `Shipment ${awb} not found`);
+        }
+
+        if (String(shipment.status) !== 'RTO_INITIATED') {
+          throw new HttpError(
+            409,
+            `Cannot complete RTO from status ${String(shipment.status)}. Expected RTO_INITIATED.`
+          );
+        }
+
+        db.run(
+          `UPDATE shipments
+           SET status = 'RTO_DELIVERED', updated_at = datetime('now')
+           WHERE id = ?`,
+          [Number(shipment.id)]
+        );
+
+        db.run(
+          `INSERT INTO tracking_events (shipment_id, status, location, remarks, actor_name)
+           VALUES (?, 'RTO_DELIVERED', ?, ?, ?)`,
+          [
+            Number(shipment.id),
+            `${String(shipment.origin_city)} Hub (${String(shipment.origin_pincode)})`,
+            'Returned shipment delivered back to shipper origin dock',
+            user.name,
+          ]
+        );
+
+        const updated = db.queryOne(`${SHIPMENT_SELECT} WHERE s.id = ?`, [Number(shipment.id)])!;
+        return {
+          shipment: formatShipmentRow(updated, true),
         };
       });
 

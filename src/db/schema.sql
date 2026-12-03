@@ -23,6 +23,18 @@ CREATE TABLE IF NOT EXISTS pincode_zones (
   sla_days INTEGER NOT NULL DEFAULT 3
 );
 
+CREATE TABLE IF NOT EXISTS cod_batches (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_code TEXT NOT NULL UNIQUE,
+  merchant_id INTEGER NOT NULL REFERENCES users(id),
+  total_cod_amount REAL NOT NULL DEFAULT 0,
+  total_shipments INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'SETTLED' CHECK (status IN ('PENDING', 'SETTLED', 'REMITTED')),
+  approved_by INTEGER REFERENCES users(id),
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  settled_at TEXT
+);
+
 CREATE TABLE IF NOT EXISTS shipments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   awb_number TEXT NOT NULL UNIQUE,
@@ -52,7 +64,9 @@ CREATE TABLE IF NOT EXISTS shipments (
     status IN (
       'BOOKED',
       'PICKED_UP',
+      'ORIGIN_HUB',
       'IN_TRANSIT',
+      'DEST_HUB',
       'OUT_FOR_DELIVERY',
       'DELIVERED',
       'NDR',
@@ -63,6 +77,11 @@ CREATE TABLE IF NOT EXISTS shipments (
   ),
   delivery_otp TEXT NOT NULL,
   ndr_attempts INTEGER NOT NULL DEFAULT 0,
+  ndr_reason TEXT,
+  cod_settled INTEGER NOT NULL DEFAULT 0 CHECK (cod_settled IN (0, 1)),
+  cod_batch_id INTEGER REFERENCES cod_batches(id),
+  rto_charge REAL NOT NULL DEFAULT 0,
+  sla_breached INTEGER NOT NULL DEFAULT 0 CHECK (sla_breached IN (0, 1)),
   promised_date TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
@@ -98,34 +117,27 @@ CREATE TABLE IF NOT EXISTS wallet_transactions (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
-CREATE TABLE IF NOT EXISTS cod_batches (
-  id INTEGER PRIMARY KEY AUTOINCREMENT,
-  batch_code TEXT NOT NULL UNIQUE,
-  merchant_id INTEGER NOT NULL REFERENCES users(id),
-  shipment_count INTEGER NOT NULL DEFAULT 0,
-  total_cod_amount REAL NOT NULL DEFAULT 0,
-  remitted_amount REAL NOT NULL DEFAULT 0,
-  status TEXT NOT NULL DEFAULT 'PENDING' CHECK (status IN ('PENDING', 'REMITTED')),
-  remitted_at TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-
 CREATE TABLE IF NOT EXISTS claims (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  claim_code TEXT NOT NULL UNIQUE,
   shipment_id INTEGER NOT NULL REFERENCES shipments(id),
   awb_number TEXT NOT NULL,
   merchant_id INTEGER NOT NULL REFERENCES users(id),
   claim_type TEXT NOT NULL CHECK (claim_type IN ('DAMAGED', 'LOST', 'SHORT_DELIVERY')),
   claim_amount REAL NOT NULL,
-  approved_amount REAL NOT NULL DEFAULT 0,
+  declared_value REAL NOT NULL,
   reason TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'APPROVED', 'REJECTED', 'PAID')),
-  resolved_by INTEGER REFERENCES users(id),
+  status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'APPROVED', 'REJECTED')),
+  resolution_notes TEXT NOT NULL DEFAULT '',
+  reviewed_by INTEGER REFERENCES users(id),
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_shipments_merchant ON shipments(merchant_id);
 CREATE INDEX IF NOT EXISTS idx_shipments_status ON shipments(status);
+CREATE INDEX IF NOT EXISTS idx_shipments_rider ON shipments(rider_id);
 CREATE INDEX IF NOT EXISTS idx_tracking_shipment ON tracking_events(shipment_id);
 CREATE INDEX IF NOT EXISTS idx_wallet_merchant ON wallet_transactions(merchant_id);
+CREATE INDEX IF NOT EXISTS idx_claims_merchant ON claims(merchant_id);
+CREATE INDEX IF NOT EXISTS idx_cod_batches_merchant ON cod_batches(merchant_id);

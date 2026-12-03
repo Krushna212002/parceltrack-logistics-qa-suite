@@ -32,7 +32,7 @@
     </div>
   </header>
 
-  <main class="container animate-fade-up" style="max-width: 980px;">
+  <main class="container animate-fade-up" style="max-width: 1060px;">
     <section class="track-hero">
       <div style="text-align:center;max-width:620px;margin:0 auto 20px;">
         <span class="badge badge-zone" style="margin-bottom:10px;">PUBLIC SHIPMENT LOOKUP</span>
@@ -40,7 +40,7 @@
           Track Your Consignment in Real Time
         </h1>
         <p style="margin:0;font-size:13.5px;color:var(--text-muted);">
-          Enter your Air Waybill (AWB) number below to inspect live hub scans and promised SLA delivery date.
+          Enter your Air Waybill (AWB) number below to inspect 7-stage hub scans and promised SLA delivery date.
         </p>
       </div>
 
@@ -79,13 +79,13 @@
             <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);">Air Waybill Number</div>
             <h2 id="res-awb" class="mono" style="margin:3px 0 0;font-size:22px;font-weight:800;" data-testid="track-result-awb"></h2>
           </div>
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span id="res-sla-badge" class="badge badge-SLA hidden" data-testid="track-sla-badge">SLA Breached</span>
             <span id="res-zone-pay" class="badge badge-zone" data-testid="track-result-zone"></span>
             <span id="res-status-badge" class="badge" data-testid="track-result-status"></span>
           </div>
         </div>
 
-        <!-- Stylized Route Summary Banner -->
         <div class="route-banner">
           <div>
             <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--text-muted);">Origin Hub</div>
@@ -118,7 +118,9 @@
           This shipment was cancelled before pickup.
         </div>
 
-        <!-- Animated Horizontal Milestone Stepper -->
+        <div id="rto-banner" class="alert alert-error hidden" data-testid="track-rto-banner"></div>
+
+        <!-- Animated 7-Step Horizontal Milestone Stepper -->
         <div id="stepper-wrap" class="stepper-wrap">
           <div class="stepper-track-bg">
             <div id="stepper-fill" class="stepper-track-fill" style="width:0%;"></div>

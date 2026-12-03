@@ -1040,11 +1040,69 @@ table.data-table tbody tr:last-child td {
 
 .badge-BOOKED { background: var(--bg-surface-muted); color: var(--text-secondary); border-color: var(--border-strong); }
 .badge-PICKED_UP { background: var(--info-tint); color: var(--info-blue); border-color: rgba(37, 99, 235, 0.3); }
+.badge-ORIGIN_HUB { background: var(--info-tint); color: var(--info-blue); border-color: rgba(37, 99, 235, 0.3); }
 .badge-IN_TRANSIT { background: var(--info-tint); color: var(--info-blue); border-color: rgba(37, 99, 235, 0.3); }
+.badge-DEST_HUB { background: var(--info-tint); color: var(--info-blue); border-color: rgba(37, 99, 235, 0.3); }
 .badge-OUT_FOR_DELIVERY { background: var(--warn-tint); color: var(--warn-amber); border-color: rgba(245, 158, 11, 0.35); }
 .badge-DELIVERED { background: var(--success-tint); color: var(--success-green); border-color: rgba(21, 128, 61, 0.3); }
 .badge-CANCELLED { background: var(--danger-tint); color: var(--danger-red); border-color: rgba(220, 38, 38, 0.3); }
 .badge-NDR { background: var(--danger-tint); color: var(--danger-red); border-color: rgba(220, 38, 38, 0.3); }
+.badge-RTO_INITIATED { background: var(--danger-tint); color: var(--danger-red); border-color: rgba(220, 38, 38, 0.35); }
+.badge-RTO_DELIVERED { background: var(--bg-surface-muted); color: var(--text-secondary); border-color: var(--border-strong); }
+.badge-OPEN { background: var(--warn-tint); color: var(--warn-amber); border-color: rgba(245, 158, 11, 0.35); }
+.badge-APPROVED { background: var(--success-tint); color: var(--success-green); border-color: rgba(21, 128, 61, 0.3); }
+.badge-REJECTED { background: var(--danger-tint); color: var(--danger-red); border-color: rgba(220, 38, 38, 0.3); }
+.badge-SLA { background: var(--danger-tint); color: var(--danger-red); border-color: rgba(220, 38, 38, 0.35); }
+
+.otp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--accent-orange-tint);
+  border: 1px solid rgba(234, 88, 12, 0.3);
+  color: var(--accent-orange);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rider-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.rider-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 16px;
+  box-shadow: var(--shadow-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.rider-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.dropzone-box {
+  border: 2px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-muted);
+  padding: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
 
 .badge-zone {
   background: var(--bg-surface-muted);

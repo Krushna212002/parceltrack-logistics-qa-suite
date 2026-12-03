@@ -19,8 +19,16 @@ interface SeedShipmentSpec {
   lengthCm: number;
   widthCm: number;
   heightCm: number;
-  status: 'BOOKED' | 'IN_TRANSIT' | 'OUT_FOR_DELIVERY' | 'DELIVERED';
+  status:
+    | 'BOOKED'
+    | 'PICKED_UP'
+    | 'ORIGIN_HUB'
+    | 'IN_TRANSIT'
+    | 'DEST_HUB'
+    | 'OUT_FOR_DELIVERY'
+    | 'DELIVERED';
   deliveryOtp: string;
+  promisedOffsetDays?: number;
   events: Array<{
     status: string;
     location: string;
@@ -35,7 +43,7 @@ function isoHoursAgo(hoursAgo: number): string {
   return date.toISOString().replace('T', ' ').slice(0, 19);
 }
 
-function futureDateDays(days: number): string {
+function offsetDateDays(days: number): string {
   const date = new Date(Date.now() + days * 86400 * 1000);
   return date.toISOString().slice(0, 10);
 }
@@ -44,9 +52,9 @@ export function seedDatabase(db: DatabaseClient): void {
   db.transaction(() => {
     db.run('DELETE FROM tracking_events');
     db.run('DELETE FROM claims');
-    db.run('DELETE FROM cod_batches');
     db.run('DELETE FROM wallet_transactions');
     db.run('DELETE FROM shipments');
+    db.run('DELETE FROM cod_batches');
     db.run('DELETE FROM pincode_zones');
     db.run('DELETE FROM users');
     db.run(
@@ -178,11 +186,25 @@ export function seedDatabase(db: DatabaseClient): void {
             hoursAgo: 48,
           },
           {
+            status: 'ORIGIN_HUB',
+            location: 'Pune Origin Sortation (411001)',
+            remarks: 'Bagged at origin hub for Nashik linehaul',
+            actorName: 'Pune Sortation',
+            hoursAgo: 40,
+          },
+          {
             status: 'IN_TRANSIT',
-            location: 'Nashik Central Hub (422001)',
-            remarks: 'Linehaul arrived and sorted for last-mile dispatch',
+            location: 'Nashik Linehaul Corridor',
+            remarks: 'Dispatched via express surface truck',
             actorName: 'Omkar Pendharkar',
-            hoursAgo: 26,
+            hoursAgo: 28,
+          },
+          {
+            status: 'DEST_HUB',
+            location: 'Nashik Central Hub (422001)',
+            remarks: 'Arrived at destination hub and sorted for delivery',
+            actorName: 'Omkar Pendharkar',
+            hoursAgo: 22,
           },
           {
             status: 'OUT_FOR_DELIVERY',
@@ -234,16 +256,30 @@ export function seedDatabase(db: DatabaseClient): void {
             hoursAgo: 36,
           },
           {
+            status: 'ORIGIN_HUB',
+            location: 'Pune Origin Sortation (411001)',
+            remarks: 'Manifested on Bengaluru air cargo',
+            actorName: 'Pune Sortation',
+            hoursAgo: 30,
+          },
+          {
             status: 'IN_TRANSIT',
+            location: 'Bengaluru Linehaul',
+            remarks: 'In transit to Bengaluru Metro Hub',
+            actorName: 'Bengaluru Linehaul',
+            hoursAgo: 18,
+          },
+          {
+            status: 'DEST_HUB',
             location: 'Bengaluru Metro Hub (560001)',
             remarks: 'Reached Bengaluru sortation center',
-            actorName: 'Bengaluru Linehaul',
-            hoursAgo: 12,
+            actorName: 'Bengaluru Hub Ops',
+            hoursAgo: 10,
           },
           {
             status: 'OUT_FOR_DELIVERY',
             location: 'Bengaluru Metro Hub (560001)',
-            remarks: 'Out for delivery with field executive',
+            remarks: 'Out for delivery with field executive Rohan Jadhav',
             actorName: 'Rohan Jadhav',
             hoursAgo: 3,
           },
@@ -281,6 +317,13 @@ export function seedDatabase(db: DatabaseClient): void {
             remarks: 'Collected from Sahyadri Electronics warehouse',
             actorName: 'Pune Pickup Team',
             hoursAgo: 24,
+          },
+          {
+            status: 'ORIGIN_HUB',
+            location: 'Pune Origin Hub (411001)',
+            remarks: 'Origin hub sortation completed',
+            actorName: 'Pune Hub Ops',
+            hoursAgo: 16,
           },
           {
             status: 'IN_TRANSIT',
@@ -353,6 +396,13 @@ export function seedDatabase(db: DatabaseClient): void {
             hoursAgo: 25,
           },
           {
+            status: 'ORIGIN_HUB',
+            location: 'Mumbai Origin Hub (400001)',
+            remarks: 'Sorted for North-East linehaul',
+            actorName: 'Mumbai Hub Ops',
+            hoursAgo: 18,
+          },
+          {
             status: 'IN_TRANSIT',
             location: 'Nagpur Transit Hub (440001)',
             remarks: 'In transit towards Guwahati Regional Hub',
@@ -361,9 +411,128 @@ export function seedDatabase(db: DatabaseClient): void {
           },
         ],
       },
+      {
+        awbNumber: 'PTK2026100006',
+        merchantEmail: 'dispatch@sahyadrielec.in',
+        riderEmail: 'rider@parceltrack.in',
+        originPincode: '411001',
+        destPincode: '422001',
+        receiverName: 'Nikhil Patwardhan',
+        receiverPhone: '9822334455',
+        receiverAddress: '21 Gangapur Road, Nashik 422001',
+        paymentMode: 'COD',
+        codAmount: 3200,
+        declaredValue: 3200,
+        actualWeightKg: 1.1,
+        lengthCm: 24,
+        widthCm: 18,
+        heightCm: 12,
+        status: 'DELIVERED',
+        deliveryOtp: '9182',
+        events: [
+          {
+            status: 'BOOKED',
+            location: 'Pune Hub (411001)',
+            remarks: 'COD order booked (collectible ₹3,200)',
+            actorName: 'Sahyadri Electronics',
+            hoursAgo: 72,
+          },
+          {
+            status: 'PICKED_UP',
+            location: 'Pune Hub (411001)',
+            remarks: 'Picked up from merchant warehouse',
+            actorName: 'Pune Pickup Team',
+            hoursAgo: 68,
+          },
+          {
+            status: 'ORIGIN_HUB',
+            location: 'Pune Origin Hub (411001)',
+            remarks: 'Dispatched to Nashik Central Hub',
+            actorName: 'Pune Hub Ops',
+            hoursAgo: 60,
+          },
+          {
+            status: 'IN_TRANSIT',
+            location: 'Nashik Highway Linehaul',
+            remarks: 'In transit to Nashik',
+            actorName: 'Linehaul Ops',
+            hoursAgo: 54,
+          },
+          {
+            status: 'DEST_HUB',
+            location: 'Nashik Central Hub (422001)',
+            remarks: 'Sorted for delivery route N-04',
+            actorName: 'Omkar Pendharkar',
+            hoursAgo: 48,
+          },
+          {
+            status: 'OUT_FOR_DELIVERY',
+            location: 'Nashik Central Hub (422001)',
+            remarks: 'Out for delivery with Rohan Jadhav',
+            actorName: 'Rohan Jadhav',
+            hoursAgo: 44,
+          },
+          {
+            status: 'DELIVERED',
+            location: 'Nashik (422001)',
+            remarks: 'Delivered & ₹3,200 COD collected (OTP verified)',
+            actorName: 'Rohan Jadhav',
+            hoursAgo: 40,
+          },
+        ],
+      },
+      {
+        awbNumber: 'PTK2026100007',
+        merchantEmail: 'dispatch@sahyadrielec.in',
+        riderEmail: null,
+        originPincode: '411001',
+        destPincode: '440001',
+        receiverName: 'Vidarbha Tech Systems',
+        receiverPhone: '9823044556',
+        receiverAddress: 'Plot 7, Dharampeth, Nagpur 440001',
+        paymentMode: 'PREPAID',
+        codAmount: 0,
+        declaredValue: 4000,
+        actualWeightKg: 1.6,
+        lengthCm: 28,
+        widthCm: 20,
+        heightCm: 14,
+        status: 'IN_TRANSIT',
+        deliveryOtp: '3047',
+        promisedOffsetDays: -2,
+        events: [
+          {
+            status: 'BOOKED',
+            location: 'Pune Hub (411001)',
+            remarks: 'Shipment manifest created',
+            actorName: 'Sahyadri Electronics',
+            hoursAgo: 120,
+          },
+          {
+            status: 'PICKED_UP',
+            location: 'Pune Hub (411001)',
+            remarks: 'Picked up at origin',
+            actorName: 'Pune Pickup Team',
+            hoursAgo: 112,
+          },
+          {
+            status: 'ORIGIN_HUB',
+            location: 'Pune Origin Hub (411001)',
+            remarks: 'Sorted for Nagpur regional corridor',
+            actorName: 'Pune Hub Ops',
+            hoursAgo: 100,
+          },
+          {
+            status: 'IN_TRANSIT',
+            location: 'Aurangabad Transit Point',
+            remarks: 'Delayed due to highway weather diversion',
+            actorName: 'Linehaul Ops',
+            hoursAgo: 72,
+          },
+        ],
+      },
     ];
 
-    // Calculate total debits per merchant so their post-seed wallet balance equals 50000 and 35000
     const targetFinalBalance = new Map<string, number>([
       ['dispatch@sahyadrielec.in', 50000],
       ['ops@deccanapparels.in', 35000],
@@ -410,7 +579,7 @@ export function seedDatabase(db: DatabaseClient): void {
           openingRecharge,
           openingRecharge,
           'Opening wallet balance deposit (NEFT)',
-          isoHoursAgo(72),
+          isoHoursAgo(144),
         ]
       );
     }
@@ -420,7 +589,16 @@ export function seedDatabase(db: DatabaseClient): void {
       const riderId = spec.riderEmail ? userMap.get(spec.riderEmail)! : null;
       const createdAt = isoHoursAgo(spec.events[0].hoursAgo);
       const updatedAt = isoHoursAgo(spec.events[spec.events.length - 1].hoursAgo);
-      const promisedDate = futureDateDays(rate.slaDays);
+      const promisedDate =
+        spec.promisedOffsetDays !== undefined
+          ? offsetDateDays(spec.promisedOffsetDays)
+          : offsetDateDays(rate.slaDays);
+      const slaBreached =
+        spec.promisedOffsetDays !== undefined &&
+        spec.promisedOffsetDays < 0 &&
+        spec.status !== 'DELIVERED'
+          ? 1
+          : 0;
 
       const res = db.run(
         `INSERT INTO shipments (
@@ -429,8 +607,9 @@ export function seedDatabase(db: DatabaseClient): void {
           declared_value, actual_weight_kg, length_cm, width_cm, height_cm,
           volumetric_weight_kg, chargeable_weight_kg, base_freight, fuel_surcharge,
           cod_fee, gst_amount, total_charge, status, delivery_otp, ndr_attempts,
+          ndr_reason, cod_settled, cod_batch_id, rto_charge, sla_breached,
           promised_date, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, 0, ?, ?, ?, ?)`,
         [
           spec.awbNumber,
           merchantId,
@@ -457,6 +636,7 @@ export function seedDatabase(db: DatabaseClient): void {
           rate.totalCharge,
           spec.status,
           spec.deliveryOtp,
+          slaBreached,
           promisedDate,
           createdAt,
           updatedAt,

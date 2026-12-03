@@ -4,6 +4,8 @@ import path from 'path';
 import { getDb } from './db/database';
 import { seedDatabase } from './db/seed';
 import { createAuthRouter } from './routes/auth';
+import { createClaimsRouter } from './routes/claims';
+import { createCodRouter } from './routes/cod';
 import { createRatesRouter } from './routes/rates';
 import { createShipmentsRouter } from './routes/shipments';
 import { createTrackingRouter } from './routes/tracking';
@@ -21,7 +23,9 @@ export async function createApp() {
   }
 
   const app = express();
-  app.use(express.json());
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.text({ type: ['text/csv', 'text/plain'], limit: '2mb' }));
+  app.use(express.raw({ type: 'multipart/form-data', limit: '2mb' }));
   app.use(cookieParser());
 
   app.get('/api/health', (_req, res) => {
@@ -31,6 +35,8 @@ export async function createApp() {
   app.use('/api/auth', createAuthRouter(db));
   app.use('/api', createRatesRouter(db));
   app.use('/api', createShipmentsRouter(db));
+  app.use('/api', createCodRouter(db));
+  app.use('/api', createClaimsRouter(db));
   app.use('/api', createWalletRouter(db));
   app.use('/api', createTrackingRouter(db));
 
