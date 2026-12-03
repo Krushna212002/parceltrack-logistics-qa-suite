@@ -1,0 +1,93 @@
+name: ParcelTrack OMS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-and-load:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Playwright UI, API & SQLite QA Suite
+        run: npm test
+
+      - name: Setup k6
+        uses: grafana/setup-k6-action@v1
+
+      - name: Run 50-VU k6 Load Test
+        run: |
+          npm run reset-db
+          PORT=3100 npx tsx src/server.ts &
+          SERVER_PID=$!
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3100/api/health > /dev/null; then
+              break
+            fi
+            sleep 0.5
+          done
+          mkdir -p reports
+          k6 run -e BASE_URL=http://127.0.0.1:3100 performance/k6-load-test.js
+          kill $SERVER_PID || true
+
+      - name: Append k6 Summary to GitHub Step Summary
+        if: always()
+        run: |
+          if [ -f reports/k6-summary.md ]; then
+            cat reports/k6-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload Playwright HTML Report Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Upload GitHub Pages Artifact
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: playwright-report/
+
+  deploy-report:
+    needs: test-and-load
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy Playwright Report to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
