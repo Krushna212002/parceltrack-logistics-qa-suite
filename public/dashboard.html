@@ -309,6 +309,77 @@
           </table>
         </div>
       </section>
+
+      <section id="panel-admin-users" class="card hidden" data-testid="panel-admin-users">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">User &amp; Role Management</h2>
+            <p class="card-subtitle">Create ADMIN, MERCHANT, or RIDER accounts and inspect registered operators</p>
+          </div>
+        </div>
+
+        <div id="admin-user-error" class="alert alert-error hidden" data-testid="admin-user-error"></div>
+
+        <form id="admin-add-user-form" style="margin-bottom:20px;" data-testid="admin-add-user-form">
+          <div class="form-grid" style="margin-bottom:12px;">
+            <div class="form-group">
+              <label for="admin-user-name">Full Name</label>
+              <input id="admin-user-name" type="text" class="input" placeholder="e.g. Meera Deshmukh" required data-testid="admin-user-name" />
+            </div>
+            <div class="form-group">
+              <label for="admin-user-email">Work Email</label>
+              <input id="admin-user-email" type="email" class="input" placeholder="user@parceltrack.in" required data-testid="admin-user-email" />
+            </div>
+            <div class="form-group">
+              <label for="admin-user-password">Password (min 6 chars)</label>
+              <input id="admin-user-password" type="password" class="input" placeholder="Password@123" minlength="6" required data-testid="admin-user-password" />
+            </div>
+            <div class="form-group">
+              <label for="admin-user-role">Role</label>
+              <select id="admin-user-role" class="select" data-testid="admin-user-role">
+                <option value="MERCHANT">MERCHANT</option>
+                <option value="RIDER">RIDER</option>
+                <option value="ADMIN">ADMIN</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-grid" style="margin-bottom:14px;">
+            <div class="form-group">
+              <label for="admin-user-company">Company / Organization</label>
+              <input id="admin-user-company" type="text" class="input" placeholder="Optional for Rider/Admin" data-testid="admin-user-company" />
+            </div>
+            <div class="form-group">
+              <label for="admin-user-city">City</label>
+              <input id="admin-user-city" type="text" class="input" value="Nashik" required data-testid="admin-user-city" />
+            </div>
+            <div class="form-group">
+              <label for="admin-user-hub">Hub Name</label>
+              <input id="admin-user-hub" type="text" class="input" placeholder="e.g. Nashik Central Hub" data-testid="admin-user-hub" />
+            </div>
+            <div class="form-group" style="justify-content:flex-end;">
+              <button type="submit" class="btn btn-primary" data-testid="admin-user-submit">Add User</button>
+            </div>
+          </div>
+        </form>
+
+        <div class="table-wrap">
+          <table class="data-table" data-testid="admin-users-table">
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Company</th>
+                <th>Hub &amp; City</th>
+                <th class="num-col">Wallet</th>
+                <th>Created At</th>
+              </tr>
+            </thead>
+            <tbody id="admin-users-tbody"></tbody>
+          </table>
+        </div>
+      </section>
     </div>
 
     <!-- MERCHANT VIEW -->

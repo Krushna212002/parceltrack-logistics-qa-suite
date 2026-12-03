@@ -3,6 +3,7 @@ import express, { NextFunction, Request, Response } from 'express';
 import path from 'path';
 import { getDb } from './db/database';
 import { seedDatabase } from './db/seed';
+import { createAdminUsersRouter } from './routes/adminUsers';
 import { createAuthRouter } from './routes/auth';
 import { createClaimsRouter } from './routes/claims';
 import { createCodRouter } from './routes/cod';
@@ -33,6 +34,7 @@ export async function createApp() {
   });
 
   app.use('/api/auth', createAuthRouter(db));
+  app.use('/api', createAdminUsersRouter(db));
   app.use('/api', createRatesRouter(db));
   app.use('/api', createShipmentsRouter(db));
   app.use('/api', createCodRouter(db));

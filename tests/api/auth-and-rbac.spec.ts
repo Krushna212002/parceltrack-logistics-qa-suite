@@ -173,4 +173,109 @@ test.describe('API Auth, JWT Validation, Cross-Merchant Isolation & RBAC', () =>
       ).status()
     ).toBe(403);
   });
+
+  test('supports public merchant registration, blocks role escalation and duplicate email (409), and enforces admin-only user management (403)', async ({ request }) => {
+    const m1 = await loginToken(request, 'dispatch@sahyadrielec.in', 'Merchant@123');
+    const rider = await loginToken(request, 'rider@parceltrack.in', 'Rider@123');
+    const admin = await loginToken(request, 'omkar@parceltrack.in', 'Admin@123');
+
+    // Invalid input -> 400
+    const badReg = await request.post('/api/auth/register', {
+      data: {
+        name: 'Bad User',
+        companyName: 'Bad Co',
+        city: 'Pune',
+        email: 'not-an-email',
+        password: '123',
+      },
+    });
+    expect(badReg.status()).toBe(400);
+
+    // Public signup always forces role MERCHANT even if client passes role: ADMIN
+    const uniqueEmail = `signup.${Date.now()}@westerntraders.in`;
+    const regRes = await request.post('/api/auth/register', {
+      data: {
+        name: 'Priya Kulkarni',
+        companyName: 'Western Traders',
+        city: 'Pune',
+        email: uniqueEmail,
+        password: 'Signup@123',
+        role: 'ADMIN',
+      },
+    });
+    expect(regRes.status()).toBe(201);
+    const regJson = await regRes.json();
+    expect(regJson.user.role).toBe('MERCHANT');
+    expect(regJson.user.walletBalance).toBe(10000);
+
+    // Duplicate email -> 409
+    const dupReg = await request.post('/api/auth/register', {
+      data: {
+        name: 'Priya Clone',
+        companyName: 'Western Traders',
+        city: 'Pune',
+        email: uniqueEmail,
+        password: 'Signup@123',
+      },
+    });
+    expect(dupReg.status()).toBe(409);
+
+    // Newly registered merchant can immediately log in
+    const newLogin = await loginToken(request, uniqueEmail, 'Signup@123');
+    expect(newLogin.user.role).toBe('MERCHANT');
+
+    // Merchant & Rider blocked (403) from /api/admin/users
+    expect(
+      (
+        await request.get('/api/admin/users', {
+          headers: { Authorization: `Bearer ${m1.token}` },
+        })
+      ).status()
+    ).toBe(403);
+
+    expect(
+      (
+        await request.post('/api/admin/users', {
+          headers: { Authorization: `Bearer ${rider.token}` },
+          data: {
+            name: 'Unauthorized',
+            email: `unauth.${Date.now()}@parceltrack.in`,
+            password: 'User@123',
+            role: 'RIDER',
+          },
+        })
+      ).status()
+    ).toBe(403);
+
+    // Admin lists users without password_hash and creates a new RIDER account
+    const listRes = await request.get('/api/admin/users', {
+      headers: { Authorization: `Bearer ${admin.token}` },
+    });
+    expect(listRes.status()).toBe(200);
+    const listJson = await listRes.json();
+    expect(Array.isArray(listJson.users)).toBe(true);
+    for (const u of listJson.users) {
+      expect(u.password_hash).toBeUndefined();
+      expect(u.passwordHash).toBeUndefined();
+    }
+
+    const createdRiderEmail = `rider.new.${Date.now()}@parceltrack.in`;
+    const createRiderRes = await request.post('/api/admin/users', {
+      headers: { Authorization: `Bearer ${admin.token}` },
+      data: {
+        name: 'Sanket Patil',
+        email: createdRiderEmail,
+        password: 'RiderNew@123',
+        role: 'RIDER',
+        city: 'Nashik',
+        hubName: 'Nashik Central Hub',
+      },
+    });
+    expect(createRiderRes.status()).toBe(201);
+    const createdRider = (await createRiderRes.json()).user;
+    expect(createdRider.role).toBe('RIDER');
+
+    const riderLogin = await loginToken(request, createdRiderEmail, 'RiderNew@123');
+    expect(riderLogin.user.role).toBe('RIDER');
+  });
 });

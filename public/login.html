@@ -143,140 +143,190 @@
       </div>
 
       <section class="login-card animate-fade-up">
-        <div style="margin-bottom:20px;">
-          <h2 style="margin:0;font-size:22px;font-weight:800;letter-spacing:-0.02em;color:var(--text-primary);">
-            Operations Portal Sign In
-          </h2>
-          <p style="margin:4px 0 0;font-size:13px;color:var(--text-muted);">
-            Sign in with your hub, merchant, or field rider account
-          </p>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px;flex-wrap:wrap;">
+          <div>
+            <h2 id="auth-card-title" style="margin:0;font-size:21px;font-weight:800;letter-spacing:-0.02em;color:var(--text-primary);">
+              Operations Portal Sign In
+            </h2>
+            <p id="auth-card-subtitle" style="margin:3px 0 0;font-size:12.5px;color:var(--text-muted);">
+              Sign in with your hub, merchant, or field rider account
+            </p>
+          </div>
+          <div class="nav-links" role="tablist">
+            <button id="tab-signin" type="button" class="nav-tab active" data-testid="tab-signin">Sign In</button>
+            <button id="tab-register" type="button" class="nav-tab" data-testid="tab-register">Register Merchant</button>
+          </div>
         </div>
 
-        <div id="login-error" class="alert alert-error hidden" data-testid="login-error"></div>
+        <div id="signin-panel">
+          <div id="login-success" class="alert alert-success hidden" data-testid="login-success"></div>
+          <div id="login-error" class="alert alert-error hidden" data-testid="login-error"></div>
 
-        <form id="login-form" autocomplete="off" data-testid="login-form">
-          <div class="form-group" style="margin-bottom:14px;">
-            <label for="email">Work Email</label>
-            <div class="input-wrap">
-              <span class="input-icon">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
-              </span>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                class="input with-icon"
-                placeholder="name@parceltrack.in"
-                autocomplete="off"
-                required
-                data-testid="login-email"
-              />
+          <form id="login-form" autocomplete="off" data-testid="login-form">
+            <div class="form-group" style="margin-bottom:14px;">
+              <label for="email">Work Email</label>
+              <div class="input-wrap">
+                <span class="input-icon">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+                </span>
+                <input
+                  id="email"
+                  name="email"
+                  type="email"
+                  class="input with-icon"
+                  placeholder="name@parceltrack.in"
+                  autocomplete="off"
+                  required
+                  data-testid="login-email"
+                />
+              </div>
             </div>
+
+            <div class="form-group" style="margin-bottom:18px;">
+              <label for="password">Password</label>
+              <div class="input-wrap">
+                <span class="input-icon">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </span>
+                <input
+                  id="password"
+                  name="password"
+                  type="password"
+                  class="input with-icon with-trailing"
+                  placeholder="Enter password"
+                  autocomplete="off"
+                  required
+                  data-testid="login-password"
+                />
+                <button
+                  id="toggle-password-btn"
+                  type="button"
+                  class="password-toggle-btn"
+                  aria-label="Show password"
+                  data-testid="toggle-password-btn"
+                >
+                  <svg id="eye-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%;padding:11px 16px;" data-testid="login-submit">
+              <span id="login-submit-label">Sign In to Operations</span>
+            </button>
+          </form>
+
+          <div style="margin:22px 0 12px;display:flex;align-items:center;gap:10px;">
+            <div style="flex:1;height:1px;background:var(--border-subtle);"></div>
+            <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);">Quick-Switch Demo Roles</span>
+            <div style="flex:1;height:1px;background:var(--border-subtle);"></div>
           </div>
 
-          <div class="form-group" style="margin-bottom:18px;">
-            <label for="password">Password</label>
-            <div class="input-wrap">
-              <span class="input-icon">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-              </span>
-              <input
-                id="password"
-                name="password"
-                type="password"
-                class="input with-icon with-trailing"
-                placeholder="Enter password"
-                autocomplete="off"
-                required
-                data-testid="login-password"
-              />
-              <button
-                id="toggle-password-btn"
-                type="button"
-                class="password-toggle-btn"
-                aria-label="Show password"
-                data-testid="toggle-password-btn"
-              >
-                <svg id="eye-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-              </button>
-            </div>
+          <div class="role-grid">
+            <button
+              type="button"
+              class="quick-fill-btn"
+              data-role-name="Omkar Pendharkar (ADMIN)"
+              data-email="omkar@parceltrack.in"
+              data-password="Admin@123"
+              data-testid="quickfill-admin"
+            >
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                <span class="badge badge-zone">ADMIN</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              </div>
+              <strong style="font-size:13px;color:var(--text-primary);">Omkar Pendharkar</strong>
+              <span style="font-size:11.5px;color:var(--text-muted);">Nashik Central Hub</span>
+            </button>
+
+            <button
+              type="button"
+              class="quick-fill-btn"
+              data-role-name="Sahyadri Electronics (MERCHANT)"
+              data-email="dispatch@sahyadrielec.in"
+              data-password="Merchant@123"
+              data-testid="quickfill-merchant-1"
+            >
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                <span class="badge badge-BOOKED">MERCHANT</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--info-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+              </div>
+              <strong style="font-size:13px;color:var(--text-primary);">Sahyadri Electronics</strong>
+              <span style="font-size:11.5px;color:var(--text-muted);">Pune · ₹50,000 wallet</span>
+            </button>
+
+            <button
+              type="button"
+              class="quick-fill-btn"
+              data-role-name="Deccan Apparels (MERCHANT)"
+              data-email="ops@deccanapparels.in"
+              data-password="Merchant@123"
+              data-testid="quickfill-merchant-2"
+            >
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                <span class="badge badge-BOOKED">MERCHANT</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--success-green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/></svg>
+              </div>
+              <strong style="font-size:13px;color:var(--text-primary);">Deccan Apparels</strong>
+              <span style="font-size:11.5px;color:var(--text-muted);">Mumbai · ₹35,000 wallet</span>
+            </button>
+
+            <button
+              type="button"
+              class="quick-fill-btn"
+              data-role-name="Rohan Jadhav (RIDER)"
+              data-email="rider@parceltrack.in"
+              data-password="Rider@123"
+              data-testid="quickfill-rider"
+            >
+              <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
+                <span class="badge badge-OUT_FOR_DELIVERY">RIDER</span>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--warn-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/></svg>
+              </div>
+              <strong style="font-size:13px;color:var(--text-primary);">Rohan Jadhav</strong>
+              <span style="font-size:11.5px;color:var(--text-muted);">Nashik Central Hub</span>
+            </button>
           </div>
-
-          <button id="login-submit-btn" type="submit" class="btn btn-primary" style="width:100%;padding:11px 16px;" data-testid="login-submit">
-            <span id="login-submit-label">Sign In to Operations</span>
-          </button>
-        </form>
-
-        <div style="margin:22px 0 12px;display:flex;align-items:center;gap:10px;">
-          <div style="flex:1;height:1px;background:var(--border-subtle);"></div>
-          <span style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--text-muted);">Quick-Switch Demo Roles</span>
-          <div style="flex:1;height:1px;background:var(--border-subtle);"></div>
         </div>
 
-        <div class="role-grid">
-          <button
-            type="button"
-            class="quick-fill-btn"
-            data-role-name="Omkar Pendharkar (ADMIN)"
-            data-email="omkar@parceltrack.in"
-            data-password="Admin@123"
-            data-testid="quickfill-admin"
-          >
-            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
-              <span class="badge badge-zone">ADMIN</span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--accent-orange)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-            </div>
-            <strong style="font-size:13px;color:var(--text-primary);">Omkar Pendharkar</strong>
-            <span style="font-size:11.5px;color:var(--text-muted);">Nashik Central Hub</span>
-          </button>
+        <div id="register-panel" class="hidden">
+          <div id="register-error" class="alert alert-error hidden" data-testid="register-error"></div>
 
-          <button
-            type="button"
-            class="quick-fill-btn"
-            data-role-name="Sahyadri Electronics (MERCHANT)"
-            data-email="dispatch@sahyadrielec.in"
-            data-password="Merchant@123"
-            data-testid="quickfill-merchant-1"
-          >
-            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
-              <span class="badge badge-BOOKED">MERCHANT</span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--info-blue)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+          <form id="register-form" autocomplete="off" data-testid="register-form">
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="form-group">
+                <label for="reg-name">Contact Name</label>
+                <input id="reg-name" type="text" class="input" placeholder="e.g. Priya Kulkarni" autocomplete="off" required data-testid="register-name" />
+              </div>
+              <div class="form-group">
+                <label for="reg-company">Company Name</label>
+                <input id="reg-company" type="text" class="input" placeholder="e.g. Western Traders" autocomplete="off" required data-testid="register-company" />
+              </div>
             </div>
-            <strong style="font-size:13px;color:var(--text-primary);">Sahyadri Electronics</strong>
-            <span style="font-size:11.5px;color:var(--text-muted);">Pune · ₹50,000 wallet</span>
-          </button>
 
-          <button
-            type="button"
-            class="quick-fill-btn"
-            data-role-name="Deccan Apparels (MERCHANT)"
-            data-email="ops@deccanapparels.in"
-            data-password="Merchant@123"
-            data-testid="quickfill-merchant-2"
-          >
-            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
-              <span class="badge badge-BOOKED">MERCHANT</span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--success-green)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/></svg>
+            <div class="form-grid" style="margin-bottom:12px;">
+              <div class="form-group">
+                <label for="reg-city">Dispatch City</label>
+                <input id="reg-city" type="text" class="input" placeholder="e.g. Pune" autocomplete="off" required data-testid="register-city" />
+              </div>
+              <div class="form-group">
+                <label for="reg-email">Work Email</label>
+                <input id="reg-email" type="email" class="input" placeholder="ops@company.in" autocomplete="off" required data-testid="register-email" />
+              </div>
             </div>
-            <strong style="font-size:13px;color:var(--text-primary);">Deccan Apparels</strong>
-            <span style="font-size:11.5px;color:var(--text-muted);">Mumbai · ₹35,000 wallet</span>
-          </button>
 
-          <button
-            type="button"
-            class="quick-fill-btn"
-            data-role-name="Rohan Jadhav (RIDER)"
-            data-email="rider@parceltrack.in"
-            data-password="Rider@123"
-            data-testid="quickfill-rider"
-          >
-            <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
-              <span class="badge badge-OUT_FOR_DELIVERY">RIDER</span>
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--warn-amber)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><path d="M15 6a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm-3 11.5V14l-3-3 4-3 2 3h2"/></svg>
+            <div class="form-group" style="margin-bottom:16px;">
+              <label for="reg-password">Password (minimum 6 characters)</label>
+              <input id="reg-password" type="password" class="input" placeholder="Create a password" autocomplete="off" minlength="6" required data-testid="register-password" />
             </div>
-            <strong style="font-size:13px;color:var(--text-primary);">Rohan Jadhav</strong>
-            <span style="font-size:11.5px;color:var(--text-muted);">Nashik Central Hub</span>
-          </button>
+
+            <div class="alert alert-info" style="font-size:12px;margin-bottom:14px;">
+              New merchant accounts start with ₹10,000.00 opening wallet credit for immediate AWB bookings.
+            </div>
+
+            <button id="register-submit-btn" type="submit" class="btn btn-primary" style="width:100%;padding:11px 16px;" data-testid="register-submit">
+              Create Merchant Account
+            </button>
+          </form>
         </div>
 
         <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--border-subtle);text-align:center;font-size:13px;color:var(--text-muted);">

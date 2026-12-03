@@ -187,7 +187,7 @@ test.describe('SQLite Ledger Reconciliation & Integrity', () => {
         expect(Number(row.stored_balance).toFixed(2)).toBe(Number(row.ledger_sum).toFixed(2));
       }
       reconStmt.free();
-      expect(merchantRows).toBe(2);
+      expect(merchantRows).toBeGreaterThanOrEqual(2);
 
       // B. GROUP BY tx_type confirms all ledger types are recorded
       const typeStmt = db.prepare(`

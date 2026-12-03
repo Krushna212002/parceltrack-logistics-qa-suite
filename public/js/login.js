@@ -3,11 +3,23 @@
   const emailInput = document.getElementById('email');
   const passwordInput = document.getElementById('password');
   const errorBox = document.getElementById('login-error');
+  const successBox = document.getElementById('login-success');
   const submitBtn = document.getElementById('login-submit-btn');
   const submitLabel = document.getElementById('login-submit-label');
   const togglePwdBtn = document.getElementById('toggle-password-btn');
   const eyeIcon = document.getElementById('eye-icon');
   const toastContainer = document.getElementById('toast-container');
+
+  const tabSignIn = document.getElementById('tab-signin');
+  const tabRegister = document.getElementById('tab-register');
+  const signinPanel = document.getElementById('signin-panel');
+  const registerPanel = document.getElementById('register-panel');
+  const authTitle = document.getElementById('auth-card-title');
+  const authSubtitle = document.getElementById('auth-card-subtitle');
+
+  const regForm = document.getElementById('register-form');
+  const regError = document.getElementById('register-error');
+  const regSubmitBtn = document.getElementById('register-submit-btn');
 
   if (window.ptkTheme) {
     window.ptkTheme.bindToggleButton(document.getElementById('theme-toggle-login'));
@@ -22,7 +34,7 @@
     toastContainer.appendChild(toast);
     setTimeout(() => {
       if (toast.parentNode) toast.parentNode.removeChild(toast);
-    }, 3200);
+    }, 3500);
   }
 
   function showError(message) {
@@ -34,6 +46,23 @@
     errorBox.textContent = '';
     errorBox.classList.add('hidden');
   }
+
+  function setAuthMode(mode) {
+    const isReg = mode === 'register';
+    tabSignIn.classList.toggle('active', !isReg);
+    tabRegister.classList.toggle('active', isReg);
+    signinPanel.classList.toggle('hidden', isReg);
+    registerPanel.classList.toggle('hidden', !isReg);
+    authTitle.textContent = isReg ? 'Register Merchant Account' : 'Operations Portal Sign In';
+    authSubtitle.textContent = isReg
+      ? 'Create a shipper account with ₹10,000.00 opening wallet credit'
+      : 'Sign in with your hub, merchant, or field rider account';
+    clearError();
+    regError.classList.add('hidden');
+  }
+
+  tabSignIn.addEventListener('click', () => setAuthMode('signin'));
+  tabRegister.addEventListener('click', () => setAuthMode('register'));
 
   function setLoading(loading) {
     submitBtn.disabled = loading;
@@ -61,6 +90,7 @@
       emailInput.value = btn.getAttribute('data-email') || '';
       passwordInput.value = btn.getAttribute('data-password') || '';
       clearError();
+      successBox.classList.add('hidden');
       const roleName = btn.getAttribute('data-role-name') || 'Account';
       showToast(`Filled credentials for ${roleName}`);
     });
@@ -78,6 +108,7 @@
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     clearError();
+    successBox.classList.add('hidden');
     setLoading(true);
 
     const email = emailInput.value.trim();
@@ -101,6 +132,48 @@
     } catch {
       showError('Network error while connecting to ParcelTrack server');
       setLoading(false);
+    }
+  });
+
+  regForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    regError.classList.add('hidden');
+    regSubmitBtn.disabled = true;
+
+    const payload = {
+      name: document.getElementById('reg-name').value.trim(),
+      companyName: document.getElementById('reg-company').value.trim(),
+      city: document.getElementById('reg-city').value.trim(),
+      email: document.getElementById('reg-email').value.trim(),
+      password: document.getElementById('reg-password').value,
+    };
+
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        regError.textContent = data.error || 'Registration failed';
+        regError.classList.remove('hidden');
+        regSubmitBtn.disabled = false;
+        return;
+      }
+
+      regForm.reset();
+      regSubmitBtn.disabled = false;
+      setAuthMode('signin');
+      emailInput.value = data.user.email;
+      passwordInput.value = '';
+      successBox.textContent = `Account created for ${data.user.companyName} (₹10,000.00 opening wallet). Sign in to continue.`;
+      successBox.classList.remove('hidden');
+      showToast(`Registered ${data.user.email}`);
+    } catch {
+      regError.textContent = 'Network error while creating account';
+      regError.classList.remove('hidden');
+      regSubmitBtn.disabled = false;
     }
   });
 })();

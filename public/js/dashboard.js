@@ -402,12 +402,14 @@
         { id: 'cod', label: 'COD Settlement', testId: 'tab-admin-cod' },
         { id: 'claims', label: 'Claims Review', testId: 'tab-admin-claims' },
         { id: 'pincodes', label: 'Pincode Serviceability', testId: 'tab-admin-pincodes' },
+        { id: 'users', label: 'Users', testId: 'tab-admin-users' },
       ],
       (tabId) => {
         document.getElementById('panel-admin-shipments').classList.toggle('hidden', tabId !== 'shipments');
         document.getElementById('panel-admin-cod').classList.toggle('hidden', tabId !== 'cod');
         document.getElementById('panel-admin-claims').classList.toggle('hidden', tabId !== 'claims');
         document.getElementById('panel-admin-pincodes').classList.toggle('hidden', tabId !== 'pincodes');
+        document.getElementById('panel-admin-users').classList.toggle('hidden', tabId !== 'users');
       }
     );
 
@@ -793,6 +795,54 @@
       });
     }
 
+    async function loadAdminUsers() {
+      const data = await apiJson('/api/admin/users');
+      const tbody = document.getElementById('admin-users-tbody');
+      tbody.innerHTML = data.users
+        .map(
+          (u) => `
+          <tr data-testid="admin-user-row-${escapeHtml(u.email)}">
+            <td class="mono">#${u.id}</td>
+            <td><strong>${escapeHtml(u.name)}</strong></td>
+            <td class="mono">${escapeHtml(u.email)}</td>
+            <td><span class="badge ${u.role === 'ADMIN' ? 'badge-zone' : u.role === 'RIDER' ? 'badge-OUT_FOR_DELIVERY' : 'badge-BOOKED'}">${escapeHtml(u.role)}</span></td>
+            <td>${escapeHtml(u.companyName)}</td>
+            <td>${escapeHtml(u.hubName)} (${escapeHtml(u.city)})</td>
+            <td class="num-col mono">${u.role === 'MERCHANT' ? formatInr(u.walletBalance) : '-'}</td>
+            <td class="mono">${escapeHtml(u.createdAt)}</td>
+          </tr>
+        `
+        )
+        .join('');
+    }
+
+    document.getElementById('admin-add-user-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('admin-user-error');
+      errEl.classList.add('hidden');
+      try {
+        const res = await apiJson('/api/admin/users', {
+          method: 'POST',
+          body: JSON.stringify({
+            name: document.getElementById('admin-user-name').value.trim(),
+            email: document.getElementById('admin-user-email').value.trim(),
+            password: document.getElementById('admin-user-password').value,
+            role: document.getElementById('admin-user-role').value,
+            companyName: document.getElementById('admin-user-company').value.trim(),
+            city: document.getElementById('admin-user-city').value.trim(),
+            hubName: document.getElementById('admin-user-hub').value.trim(),
+          }),
+        });
+        document.getElementById('admin-add-user-form').reset();
+        document.getElementById('admin-user-city').value = 'Nashik';
+        showToast(`Created ${res.user.role} account for ${res.user.email}`);
+        await loadAdminUsers();
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.classList.remove('hidden');
+      }
+    });
+
     const statusSelect = document.getElementById('admin-status-filter');
     const filterPills = document.querySelectorAll('#admin-filter-pills .filter-pill');
     filterPills.forEach((pill) => {
@@ -819,6 +869,7 @@
       loadAdminCod(),
       loadAdminClaims(),
       loadPincodes(),
+      loadAdminUsers(),
     ]);
   }
 
