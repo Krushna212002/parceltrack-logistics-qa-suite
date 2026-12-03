@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Public AWB Tracking — ParcelTrack OMS</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/track">
+        <span class="brand-mark">PT</span>
+        <span>ParcelTrack OMS</span>
+      </a>
+      <div class="topbar-right">
+        <a class="btn btn-secondary btn-sm" href="/dashboard" data-testid="nav-dashboard-link">Operations Dashboard</a>
+        <a class="btn btn-primary btn-sm" href="/login" data-testid="nav-login-link">Sign In</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container" style="max-width: 980px;">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h1 class="card-title">Public Shipment Tracking</h1>
+          <p class="card-subtitle">Enter an Air Waybill (AWB) number to inspect real-time hub scans</p>
+        </div>
+      </div>
+
+      <form id="track-form" style="display:flex;gap:10px;flex-wrap:wrap;" data-testid="track-form">
+        <input
+          id="awb-input"
+          type="text"
+          class="input mono"
+          style="flex:1;min-width:240px;"
+          placeholder="e.g. PTK2026100002"
+          required
+          data-testid="track-awb-input"
+        />
+        <button type="submit" class="btn btn-primary" data-testid="track-submit-btn">
+          Track Shipment
+        </button>
+      </form>
+
+      <div style="margin-top: 12px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+        <span style="font-size:12px;color:var(--text-muted);">Sample AWBs:</span>
+        <button type="button" class="btn btn-secondary btn-sm mono sample-awb-btn" data-awb="PTK2026100001" data-testid="sample-awb-1">PTK2026100001</button>
+        <button type="button" class="btn btn-secondary btn-sm mono sample-awb-btn" data-awb="PTK2026100002" data-testid="sample-awb-2">PTK2026100002</button>
+        <button type="button" class="btn btn-secondary btn-sm mono sample-awb-btn" data-awb="PTK2026100003" data-testid="sample-awb-3">PTK2026100003</button>
+        <button type="button" class="btn btn-secondary btn-sm mono sample-awb-btn" data-awb="PTK2026100004" data-testid="sample-awb-4">PTK2026100004</button>
+      </div>
+    </section>
+
+    <div id="track-error" class="alert alert-error hidden" data-testid="track-error"></div>
+
+    <section id="track-result" class="hidden" data-testid="track-result">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <div style="font-size:12px;color:var(--text-muted);">AWB NUMBER</div>
+            <h2 id="res-awb" class="mono" style="margin:2px 0 0;font-size:20px;" data-testid="track-result-awb"></h2>
+          </div>
+          <div>
+            <span id="res-status-badge" class="badge" data-testid="track-result-status"></span>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="margin-bottom: 12px;">
+          <div class="kpi-card">
+            <div class="kpi-label">Origin Hub</div>
+            <div id="res-origin" class="kpi-value" style="font-size:16px;" data-testid="track-result-origin"></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Destination Hub</div>
+            <div id="res-dest" class="kpi-value" style="font-size:16px;" data-testid="track-result-dest"></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Zone &amp; Payment</div>
+            <div id="res-zone-pay" class="kpi-value" style="font-size:16px;" data-testid="track-result-zone"></div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Promised Delivery</div>
+            <div id="res-promised" class="kpi-value mono" style="font-size:16px;" data-testid="track-result-promised"></div>
+          </div>
+        </div>
+
+        <div id="cancelled-banner" class="alert alert-error hidden" data-testid="track-cancelled-banner">
+          This shipment was cancelled before pickup.
+        </div>
+
+        <div id="stepper" class="stepper" data-testid="track-stepper"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">Scan History Timeline</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table" data-testid="track-events-table">
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Status</th>
+                <th>Location</th>
+                <th>Remarks</th>
+              </tr>
+            </thead>
+            <tbody id="events-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/track.js"></script>
+</body>
+</html>

@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Login — ParcelTrack OMS</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="/login">
+        <span class="brand-mark">PT</span>
+        <span>ParcelTrack OMS</span>
+      </a>
+      <div class="topbar-right">
+        <a class="btn btn-secondary btn-sm" href="/track" data-testid="nav-public-track-link">Public AWB Tracking</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="login-shell">
+    <section class="card">
+      <div class="card-header">
+        <div>
+          <h1 class="card-title">Operations Portal Sign In</h1>
+          <p class="card-subtitle">Indian Logistics &amp; Courier Operations Management</p>
+        </div>
+      </div>
+
+      <div id="login-error" class="alert alert-error hidden" data-testid="login-error"></div>
+
+      <form id="login-form" data-testid="login-form">
+        <div class="form-group" style="margin-bottom: 12px;">
+          <label for="email">Work Email</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            class="input"
+            placeholder="name@parceltrack.in"
+            required
+            data-testid="login-email"
+          />
+        </div>
+
+        <div class="form-group" style="margin-bottom: 16px;">
+          <label for="password">Password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            class="input"
+            placeholder="Enter password"
+            required
+            data-testid="login-password"
+          />
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width: 100%;" data-testid="login-submit">
+          Sign In to Operations
+        </button>
+      </form>
+
+      <div style="margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-muted);">
+        Need to check a parcel status without logging in?
+        <a href="/track" data-testid="login-track-link">Track an AWB Number &rarr;</a>
+      </div>
+    </section>
+
+    <aside class="card">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title">Seeded Operations Accounts</h2>
+          <p class="card-subtitle">Click a role below to quick-fill credentials</p>
+        </div>
+      </div>
+
+      <div class="quick-fill-list">
+        <button
+          type="button"
+          class="quick-fill-btn"
+          data-email="omkar@parceltrack.in"
+          data-password="Admin@123"
+          data-testid="quickfill-admin"
+        >
+          <div>
+            <strong style="display:block;color:var(--text-primary);">Admin: Omkar Pendharkar</strong>
+            <span style="font-size:12px;color:var(--text-muted);">omkar@parceltrack.in &middot; Nashik Central Hub</span>
+          </div>
+          <span class="badge badge-zone">ADMIN</span>
+        </button>
+
+        <button
+          type="button"
+          class="quick-fill-btn"
+          data-email="dispatch@sahyadrielec.in"
+          data-password="Merchant@123"
+          data-testid="quickfill-merchant-1"
+        >
+          <div>
+            <strong style="display:block;color:var(--text-primary);">Merchant: Sahyadri Electronics</strong>
+            <span style="font-size:12px;color:var(--text-muted);">dispatch@sahyadrielec.in &middot; Pune</span>
+          </div>
+          <span class="badge badge-BOOKED">MERCHANT</span>
+        </button>
+
+        <button
+          type="button"
+          class="quick-fill-btn"
+          data-email="ops@deccanapparels.in"
+          data-password="Merchant@123"
+          data-testid="quickfill-merchant-2"
+        >
+          <div>
+            <strong style="display:block;color:var(--text-primary);">Merchant: Deccan Apparels</strong>
+            <span style="font-size:12px;color:var(--text-muted);">ops@deccanapparels.in &middot; Mumbai</span>
+          </div>
+          <span class="badge badge-BOOKED">MERCHANT</span>
+        </button>
+
+        <button
+          type="button"
+          class="quick-fill-btn"
+          data-email="rider@parceltrack.in"
+          data-password="Rider@123"
+          data-testid="quickfill-rider"
+        >
+          <div>
+            <strong style="display:block;color:var(--text-primary);">Rider: Rohan Jadhav</strong>
+            <span style="font-size:12px;color:var(--text-muted);">rider@parceltrack.in &middot; Nashik Central Hub</span>
+          </div>
+          <span class="badge badge-OUT_FOR_DELIVERY">RIDER</span>
+        </button>
+      </div>
+    </aside>
+  </main>
+
+  <script src="/js/login.js"></script>
+</body>
+</html>
